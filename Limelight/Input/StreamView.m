@@ -390,7 +390,17 @@
         // is triggered.
         [touchHandler touchesBegan:touches withEvent:event];
         
-        if ([[event allTouches] count] == 3) {
+        // In trackpad mode, the touch handler decides what multi-finger gestures do
+        // (the 3-finger tap toggles the keyboard by default)
+        if ([[event allTouches] count] == 3 && ![touchHandler isKindOfClass:[RelativeTouchHandler class]]) {
+            [self toggleKeyboard];
+        }
+    }
+}
+
+- (void)toggleKeyboard {
+    {
+        {
             if (isInputingText) {
                 Log(LOG_D, @"Closing the keyboard");
                 [keyInputField resignFirstResponder];

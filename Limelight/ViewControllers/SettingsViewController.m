@@ -6,7 +6,10 @@
 //  Copyright (c) 2014 Moonlight Stream. All rights reserved.
 //
 
+#import "../Utility/MLTheme.h"
 #import "SettingsViewController.h"
+#import <objc/runtime.h>
+#import "RelativeTouchHandler.h"
 #import "TemporarySettings.h"
 #import "DataManager.h"
 #import "Utils.h"
@@ -20,6 +23,403 @@ enum {
     RESOLUTION_TABLE_FULL_INDEX = 5,
     RESOLUTION_TABLE_CUSTOM_INDEX = RESOLUTION_TABLE_SIZE - 1,
 };
+
+
+#pragma mark - Trackpad gesture settings
+
+typedef void (^MLChoiceHandler)(NSInteger choice);
+
+// A simple checkmark list for picking one option
+@interface MLChoiceViewController : UITableViewController
+- (instancetype)initWithTitle:(NSString*)title options:(NSArray<NSString*>*)options selected:(NSInteger)selected handler:(MLChoiceHandler)handler;
+@end
+
+@implementation MLChoiceViewController {
+    NSArray<NSString*>* _options;
+    NSInteger _selected;
+    MLChoiceHandler _handler;
+}
+
+- (instancetype)initWithTitle:(NSString*)title options:(NSArray<NSString*>*)options selected:(NSInteger)selected handler:(MLChoiceHandler)handler {
+    self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    self.title = title;
+    _options = options;
+    _selected = selected;
+    _handler = handler;
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.tableView.backgroundColor = MLBackgroundColor();
+    self.tableView.tintColor = MLTintColor();
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return _options.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:@"choice"];
+    if (cell == nil) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"choice"];
+    }
+    UIListContentConfiguration* content = [cell defaultContentConfiguration];
+    content.text = _options[indexPath.row];
+    content.textProperties.color = MLTextColor();
+    cell.contentConfiguration = content;
+    cell.backgroundColor = MLCardColor();
+    cell.accessoryType = indexPath.row == _selected ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    _selected = indexPath.row;
+    MLHapticSelection();
+    if (_handler) {
+        _handler(_selected);
+    }
+    [self.navigationController popViewControllerAnimated:YES];
+}
+
+@end
+
+typedef NS_ENUM(NSInteger, MLTrackpadSection) {
+    MLTrackpadSectionPointer = 0,
+    MLTrackpadSectionPinch,
+    MLTrackpadSectionTaps,
+    MLTrackpadSectionThreeFinger,
+    MLTrackpadSectionFourFinger,
+    MLTrackpadSectionReset,
+    MLTrackpadSectionCount
+};
+
+typedef NS_ENUM(NSInteger, MLPointerRow) {
+    MLPointerRowPointerSpeed = 0,
+    MLPointerRowScrollSpeed,
+    MLPointerRowNaturalScrolling,
+    MLPointerRowInertia,
+    MLPointerRowHorizontal,
+    MLPointerRowAcceleration,
+    MLPointerRowTapToDrag,
+    MLPointerRowThreeFingerDrag,
+    MLPointerRowHaptics,
+    MLPointerRowCount
+};
+
+@interface MLTrackpadSettingsViewController : UITableViewController
+@end
+
+@implementation MLTrackpadSettingsViewController
+
+- (instancetype)init {
+    self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    self.title = @"Trackpad Gestures";
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    self.tableView.backgroundColor = MLBackgroundColor();
+    self.tableView.tintColor = MLTintColor();
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(done)];
+}
+
+- (void)done {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (NSArray<NSNumber*>*)gesturesForSection:(NSInteger)section {
+    switch (section) {
+        case MLTrackpadSectionTaps:
+            return @[@(MLTrackpadGestureTwoFingerTap), @(MLTrackpadGestureTwoFingerDoubleTap),
+                     @(MLTrackpadGestureThreeFingerTap), @(MLTrackpadGestureFourFingerTap)];
+        case MLTrackpadSectionThreeFinger:
+            return @[@(MLTrackpadGestureThreeFingerSwipeLeft), @(MLTrackpadGestureThreeFingerSwipeRight),
+                     @(MLTrackpadGestureThreeFingerSwipeUp), @(MLTrackpadGestureThreeFingerSwipeDown)];
+        case MLTrackpadSectionFourFinger:
+            return @[@(MLTrackpadGestureFourFingerSwipeLeft), @(MLTrackpadGestureFourFingerSwipeRight),
+                     @(MLTrackpadGestureFourFingerSwipeUp), @(MLTrackpadGestureFourFingerSwipeDown)];
+        default:
+            return @[];
+    }
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return MLTrackpadSectionCount;
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    switch (section) {
+        case MLTrackpadSectionPointer: return MLPointerRowCount;
+        case MLTrackpadSectionPinch: return 1;
+        case MLTrackpadSectionReset: return 1;
+        default: return [self gesturesForSection:section].count;
+    }
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    switch (section) {
+        case MLTrackpadSectionPointer: return @"Point & Scroll";
+        case MLTrackpadSectionPinch: return @"Zoom";
+        case MLTrackpadSectionTaps: return @"Taps";
+        case MLTrackpadSectionThreeFinger: return @"Three-Finger Swipes";
+        case MLTrackpadSectionFourFinger: return @"Four-Finger Swipes";
+        default: return nil;
+    }
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    switch (section) {
+        case MLTrackpadSectionPointer:
+            return @"One finger moves the pointer. Tap to click, touch and hold to drag. Two fingers scroll.";
+        case MLTrackpadSectionPinch:
+            return @"Pinch to zoom, then move both fingers to pan. Double-tap with two fingers to reset.";
+        case MLTrackpadSectionThreeFinger:
+            return MLTrackpadSettings.threeFingerDrag ? @"Three-finger swipes are off while three-finger drag is on." : nil;
+        case MLTrackpadSectionFourFinger:
+            return @"Desktop and window shortcuts are sent as Windows keyboard shortcuts.";
+        default:
+            return nil;
+    }
+}
+
+- (void)styleCell:(UITableViewCell*)cell {
+    cell.backgroundColor = MLCardColor();
+    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    cell.accessoryView = nil;
+    cell.accessoryType = UITableViewCellAccessoryNone;
+    for (UIView* view in [cell.contentView.subviews copy]) {
+        if (view.tag == 0x51) {
+            [view removeFromSuperview];
+        }
+    }
+}
+
+- (UITableViewCell*)switchCellWithTitle:(NSString*)title symbol:(NSString*)symbol on:(BOOL)on tag:(NSInteger)tag {
+    UITableViewCell* cell = [self.tableView dequeueReusableCellWithIdentifier:@"switch"];
+    if (cell == nil) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"switch"];
+    }
+    [self styleCell:cell];
+    UIListContentConfiguration* content = [cell defaultContentConfiguration];
+    content.text = title;
+    content.textProperties.color = MLTextColor();
+    content.image = [UIImage systemImageNamed:symbol];
+    content.imageProperties.tintColor = MLTintColor();
+    cell.contentConfiguration = content;
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+
+    UISwitch* toggle = [[UISwitch alloc] init];
+    toggle.on = on;
+    toggle.onTintColor = MLPrimaryColor();
+    toggle.tag = tag;
+    [toggle addTarget:self action:@selector(switchChanged:) forControlEvents:UIControlEventValueChanged];
+    cell.accessoryView = toggle;
+    return cell;
+}
+
+- (UITableViewCell*)sliderCellWithTitle:(NSString*)title value:(float)value tag:(NSInteger)tag {
+    UITableViewCell* cell = [self.tableView dequeueReusableCellWithIdentifier:@"slider"];
+    if (cell == nil) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"slider"];
+    }
+    [self styleCell:cell];
+    cell.contentConfiguration = nil;
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+
+    UILabel* label = [[UILabel alloc] init];
+    label.tag = 0x51;
+    label.text = [NSString stringWithFormat:@"%@  %.1f×", title, value];
+    label.textColor = MLTextColor();
+    label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UISlider* slider = [[UISlider alloc] init];
+    slider.tag = 0x51;
+    slider.minimumValue = 0.5;
+    slider.maximumValue = 3.0;
+    slider.value = value;
+    slider.minimumTrackTintColor = MLTintColor();
+    slider.translatesAutoresizingMaskIntoConstraints = NO;
+    slider.accessibilityLabel = title;
+    objc_setAssociatedObject(slider, "label", label, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(slider, "title", title, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(slider, "kind", @(tag), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [slider addTarget:self action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
+
+    [cell.contentView addSubview:label];
+    [cell.contentView addSubview:slider];
+    UILayoutGuide* margins = cell.contentView.layoutMarginsGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [label.topAnchor constraintEqualToAnchor:margins.topAnchor],
+        [label.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor],
+        [label.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor],
+        [slider.topAnchor constraintEqualToAnchor:label.bottomAnchor constant:8],
+        [slider.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor],
+        [slider.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor],
+        [slider.bottomAnchor constraintEqualToAnchor:margins.bottomAnchor],
+    ]];
+    return cell;
+}
+
+- (UITableViewCell*)valueCellWithTitle:(NSString*)title value:(NSString*)value symbol:(NSString*)symbol {
+    UITableViewCell* cell = [self.tableView dequeueReusableCellWithIdentifier:@"value"];
+    if (cell == nil) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"value"];
+    }
+    [self styleCell:cell];
+    UIListContentConfiguration* content = [UIListContentConfiguration valueCellConfiguration];
+    content.text = title;
+    content.textProperties.color = MLTextColor();
+    content.secondaryText = value;
+    content.secondaryTextProperties.color = MLMutedTextColor();
+    content.image = [UIImage systemImageNamed:symbol];
+    content.imageProperties.tintColor = MLTintColor();
+    cell.contentConfiguration = content;
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    return cell;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    switch (indexPath.section) {
+        case MLTrackpadSectionPointer:
+            switch (indexPath.row) {
+                case MLPointerRowPointerSpeed:
+                    return [self sliderCellWithTitle:@"Pointer speed" value:MLTrackpadSettings.pointerSpeed tag:MLPointerRowPointerSpeed];
+                case MLPointerRowScrollSpeed:
+                    return [self sliderCellWithTitle:@"Scroll speed" value:MLTrackpadSettings.scrollSpeed tag:MLPointerRowScrollSpeed];
+                case MLPointerRowNaturalScrolling:
+                    return [self switchCellWithTitle:@"Natural scrolling" symbol:@"arrow.up.arrow.down" on:MLTrackpadSettings.naturalScrolling tag:indexPath.row];
+                case MLPointerRowInertia:
+                    return [self switchCellWithTitle:@"Momentum scrolling" symbol:@"wind" on:MLTrackpadSettings.inertialScrolling tag:indexPath.row];
+                case MLPointerRowHorizontal:
+                    return [self switchCellWithTitle:@"Horizontal scrolling" symbol:@"arrow.left.arrow.right" on:MLTrackpadSettings.horizontalScrolling tag:indexPath.row];
+                case MLPointerRowAcceleration:
+                    return [self switchCellWithTitle:@"Pointer acceleration" symbol:@"speedometer" on:MLTrackpadSettings.pointerAcceleration tag:indexPath.row];
+                case MLPointerRowTapToDrag:
+                    return [self switchCellWithTitle:@"Double-tap and hold to drag" symbol:@"hand.draw" on:MLTrackpadSettings.tapToDrag tag:indexPath.row];
+                case MLPointerRowThreeFingerDrag:
+                    return [self switchCellWithTitle:@"Three-finger drag" symbol:@"hand.point.up.left.and.text" on:MLTrackpadSettings.threeFingerDrag tag:indexPath.row];
+                default:
+                    return [self switchCellWithTitle:@"Haptic feedback" symbol:@"iphone.radiowaves.left.and.right" on:MLTrackpadSettings.gestureHaptics tag:indexPath.row];
+            }
+        case MLTrackpadSectionPinch:
+            return [self valueCellWithTitle:@"Pinch with two fingers"
+                                      value:[MLTrackpadSettings nameForPinchMode:MLTrackpadSettings.pinchMode]
+                                     symbol:@"arrow.up.left.and.arrow.down.right"];
+        case MLTrackpadSectionReset: {
+            UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:@"reset"];
+            if (cell == nil) {
+                cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"reset"];
+            }
+            [self styleCell:cell];
+            UIListContentConfiguration* content = [cell defaultContentConfiguration];
+            content.text = @"Reset to Defaults";
+            content.textProperties.color = MLErrorColor();
+            content.textProperties.alignment = UIListContentTextAlignmentCenter;
+            cell.contentConfiguration = content;
+            return cell;
+        }
+        default: {
+            MLTrackpadGesture gesture = (MLTrackpadGesture)[[self gesturesForSection:indexPath.section][indexPath.row] integerValue];
+            UITableViewCell* cell = [self valueCellWithTitle:[MLTrackpadSettings nameForGesture:gesture]
+                                                       value:[MLTrackpadSettings nameForAction:[MLTrackpadSettings actionForGesture:gesture]]
+                                                      symbol:[MLTrackpadSettings symbolForGesture:gesture]];
+            if (indexPath.section == MLTrackpadSectionThreeFinger && MLTrackpadSettings.threeFingerDrag) {
+                cell.contentView.alpha = 0.4;
+                cell.userInteractionEnabled = NO;
+            }
+            else {
+                cell.contentView.alpha = 1.0;
+                cell.userInteractionEnabled = YES;
+            }
+            return cell;
+        }
+    }
+}
+
+- (void)switchChanged:(UISwitch*)sender {
+    MLHapticSelection();
+    switch (sender.tag) {
+        case MLPointerRowNaturalScrolling: MLTrackpadSettings.naturalScrolling = sender.on; break;
+        case MLPointerRowInertia: MLTrackpadSettings.inertialScrolling = sender.on; break;
+        case MLPointerRowHorizontal: MLTrackpadSettings.horizontalScrolling = sender.on; break;
+        case MLPointerRowAcceleration: MLTrackpadSettings.pointerAcceleration = sender.on; break;
+        case MLPointerRowTapToDrag: MLTrackpadSettings.tapToDrag = sender.on; break;
+        case MLPointerRowThreeFingerDrag:
+            MLTrackpadSettings.threeFingerDrag = sender.on;
+            [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:MLTrackpadSectionThreeFinger] withRowAnimation:UITableViewRowAnimationFade];
+            break;
+        case MLPointerRowHaptics: MLTrackpadSettings.gestureHaptics = sender.on; break;
+        default: break;
+    }
+}
+
+- (void)sliderChanged:(UISlider*)slider {
+    // Snap to tenths
+    float value = roundf(slider.value * 10.0f) / 10.0f;
+    NSInteger kind = [objc_getAssociatedObject(slider, "kind") integerValue];
+    if (kind == MLPointerRowPointerSpeed) {
+        MLTrackpadSettings.pointerSpeed = value;
+    }
+    else {
+        MLTrackpadSettings.scrollSpeed = value;
+    }
+    UILabel* label = objc_getAssociatedObject(slider, "label");
+    NSString* title = objc_getAssociatedObject(slider, "title");
+    label.text = [NSString stringWithFormat:@"%@  %.1f×", title, value];
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    __weak typeof(self) weakSelf = self;
+
+    if (indexPath.section == MLTrackpadSectionPinch) {
+        NSMutableArray* options = [NSMutableArray array];
+        for (NSInteger mode = MLTrackpadPinchZoomStream; mode <= MLTrackpadPinchOff; mode++) {
+            [options addObject:[MLTrackpadSettings nameForPinchMode:(MLTrackpadPinchMode)mode]];
+        }
+        MLChoiceViewController* picker = [[MLChoiceViewController alloc] initWithTitle:@"Pinch" options:options selected:MLTrackpadSettings.pinchMode handler:^(NSInteger choice) {
+            [MLTrackpadSettings setPinchMode:(MLTrackpadPinchMode)choice];
+            [weakSelf.tableView reloadData];
+        }];
+        [self.navigationController pushViewController:picker animated:YES];
+    }
+    else if (indexPath.section == MLTrackpadSectionReset) {
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Reset trackpad settings?"
+                                                                       message:@"All gestures, speeds and options go back to their defaults."
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Reset" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+            [MLTrackpadSettings resetToDefaults];
+            [weakSelf.tableView reloadData];
+        }]];
+        [self presentViewController:alert animated:YES completion:nil];
+    }
+    else if (indexPath.section != MLTrackpadSectionPointer) {
+        MLTrackpadGesture gesture = (MLTrackpadGesture)[[self gesturesForSection:indexPath.section][indexPath.row] integerValue];
+        NSMutableArray* options = [NSMutableArray array];
+        for (NSInteger action = 0; action < MLTrackpadActionCount; action++) {
+            [options addObject:[MLTrackpadSettings nameForAction:(MLTrackpadAction)action]];
+        }
+        NSString* title = [MLTrackpadSettings nameForGesture:gesture];
+        if (indexPath.section == MLTrackpadSectionThreeFinger) {
+            title = [@"3 fingers: " stringByAppendingString:title];
+        }
+        else if (indexPath.section == MLTrackpadSectionFourFinger) {
+            title = [@"4 fingers: " stringByAppendingString:title];
+        }
+        MLChoiceViewController* picker = [[MLChoiceViewController alloc] initWithTitle:title options:options selected:[MLTrackpadSettings actionForGesture:gesture] handler:^(NSInteger choice) {
+            [MLTrackpadSettings setAction:(MLTrackpadAction)choice forGesture:gesture];
+            [weakSelf.tableView reloadData];
+        }];
+        [self.navigationController pushViewController:picker animated:YES];
+    }
+}
+
+@end
 
 @implementation SettingsViewController {
     NSInteger _bitrate;
@@ -145,7 +545,8 @@ static const int bitrateTable[] = {
         // indicators. Ignore any views we don't recognize.
         if (![view isKindOfClass:[UILabel class]] &&
             ![view isKindOfClass:[UISegmentedControl class]] &&
-            ![view isKindOfClass:[UISlider class]]) {
+            ![view isKindOfClass:[UISlider class]] &&
+            ![view isKindOfClass:[UIButton class]]) {
             continue;
         }
         
@@ -208,11 +609,94 @@ static const int bitrateTable[] = {
         (NSInteger)res.height == (NSInteger)(window.frame.size.height * window.screen.scale);
 }
 
+- (void)applyTheme {
+    self.view.backgroundColor = MLBackgroundColor();
+    self.scrollView.backgroundColor = [UIColor clearColor];
+    self.view.tintColor = MLTintColor();
+
+    NSArray<UISegmentedControl*>* selectors = @[
+        self.framerateSelector, self.resolutionSelector, self.videoScalingSelector,
+        self.touchModeSelector, self.onscreenControlSelector, self.optimizeSettingsSelector,
+        self.multiControllerSelector, self.swapABXYButtonsSelector, self.audioOnPCSelector,
+        self.codecSelector, self.hdrSelector, self.framePacingSelector, self.statsOverlaySelector
+    ];
+    for (UISegmentedControl* selector in selectors) {
+        if (![selector isKindOfClass:[UISegmentedControl class]]) {
+            continue;
+        }
+        selector.backgroundColor = MLCardColor();
+        selector.selectedSegmentTintColor = MLPrimaryColor();
+        [selector setTitleTextAttributes:@{ NSForegroundColorAttributeName: MLMutedTextColor(),
+                                            NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightMedium] }
+                                forState:UIControlStateNormal];
+        [selector setTitleTextAttributes:@{ NSForegroundColorAttributeName: [UIColor whiteColor],
+                                            NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold] }
+                                forState:UIControlStateSelected];
+        [selector addTarget:self action:@selector(themeSelectionChanged:) forControlEvents:UIControlEventValueChanged];
+    }
+
+    self.bitrateSlider.minimumTrackTintColor = MLTintColor();
+    self.bitrateSlider.maximumTrackTintColor = MLCardRaisedColor();
+    self.bitrateLabel.textColor = MLTextColor();
+    self.resolutionDisplayView.backgroundColor = MLCardColor();
+}
+
+- (void)addTrackpadGesturesButton {
+    CGRect anchor = self.touchModeSelector.frame;
+    CGFloat height = 44;
+    CGFloat inserted = height + 14;
+
+    // Make room below the touch mode selector (the storyboard uses fixed frames)
+    for (UIView* view in self.scrollView.subviews) {
+        if (view.frame.origin.y > CGRectGetMaxY(anchor)) {
+            view.frame = CGRectOffset(view.frame, 0, inserted);
+        }
+    }
+
+    UIButtonConfiguration* config = [UIButtonConfiguration filledButtonConfiguration];
+    config.title = @"Trackpad Gestures";
+    config.subtitle = @"Taps, swipes, pinch to zoom, scrolling";
+    config.image = [UIImage systemImageNamed:@"hand.draw"];
+    config.imagePadding = 10;
+    config.baseBackgroundColor = MLCardRaisedColor();
+    config.baseForegroundColor = MLTextColor();
+    config.cornerStyle = UIButtonConfigurationCornerStyleLarge;
+    config.titleAlignment = UIButtonConfigurationTitleAlignmentLeading;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(6, 12, 6, 12);
+
+    UIButton* button = [UIButton buttonWithConfiguration:config primaryAction:nil];
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    button.frame = CGRectMake(anchor.origin.x, CGRectGetMaxY(anchor) + 10, anchor.size.width, height);
+    button.autoresizingMask = self.touchModeSelector.autoresizingMask;
+    button.accessibilityHint = @"Choose what trackpad taps, swipes and pinches do";
+    [button addTarget:self action:@selector(showTrackpadGestures) forControlEvents:UIControlEventTouchUpInside];
+    [self.scrollView addSubview:button];
+}
+
+- (void)showTrackpadGestures {
+    MLHapticTap();
+    UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:[[MLTrackpadSettingsViewController alloc] init]];
+    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    nav.navigationBar.tintColor = MLTintColor();
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    UIViewController* presenter = self;
+    while (presenter.presentedViewController != nil) {
+        presenter = presenter.presentedViewController;
+    }
+    [presenter presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)themeSelectionChanged:(id)sender {
+    MLHapticSelection();
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
 
     // Always run settings in dark mode because we want the light fonts
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    [self applyTheme];
+    [self addTrackpadGesturesButton];
     
     DataManager* dataMan = [[DataManager alloc] init];
     TemporarySettings* currentSettings = [dataMan getSettings];

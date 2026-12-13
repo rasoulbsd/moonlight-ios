@@ -8,6 +8,7 @@
 
 #import "UIAppView.h"
 #import "AppAssetManager.h"
+#import "Utility/MLTheme.h"
 
 static const float REFRESH_CYCLE = 1.0f;
 
@@ -18,6 +19,11 @@ static const float REFRESH_CYCLE = 1.0f;
     UIImageView* _appImage;
     NSCache* _artCache;
     id<AppCallback> _callback;
+#if !TARGET_OS_TV
+    CAGradientLayer* _placeholderGradient;
+    UIImageView* _placeholderIcon;
+    UIView* _runningBadge;
+#endif
 }
 
 static UIImage* noImage;
@@ -68,11 +74,19 @@ static UIImage* noImage;
     // but we want it unrasterized for tvOS where it must be scaled.
     self.layer.shouldRasterize = YES;
     self.layer.rasterizationScale = [UIScreen mainScreen].scale;
-    self.layer.cornerRadius = 12.0;
+    self.layer.cornerRadius = 16.0;
     self.layer.cornerCurve = kCACornerCurveContinuous;
     self.clipsToBounds = YES;
+    self.backgroundColor = MLCardColor();
     self.layer.borderWidth = 1.0;
-    self.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.12].CGColor;
+    self.layer.borderColor = MLBorderColor().CGColor;
+    _appImage.contentMode = UIViewContentModeScaleAspectFill;
+    _appImage.clipsToBounds = YES;
+
+    self.isAccessibilityElement = YES;
+    self.accessibilityTraits = UIAccessibilityTraitButton;
+    self.accessibilityLabel = app.name;
+    self.accessibilityHint = @"Starts streaming. Touch and hold for more options.";
     self.focusEffect = [UIFocusHaloEffect effectWithRoundedRect:self.bounds
                                                   cornerRadius:self.layer.cornerRadius
                                                          curve:kCACornerCurveContinuous];
@@ -114,6 +128,7 @@ static UIImage* noImage;
 #endif
 
 - (void) appClicked:(UIView *)view {
+    MLHapticTap();
     [_callback appClicked:_app view:view];
 }
 
@@ -130,6 +145,8 @@ static UIImage* noImage;
     // tracking touch on this view now. This will also have the (intended)
     // effect of removing the touch highlight on this view.
     [self cancelTrackingWithEvent:nil];
+    MLAnimatePress(self.superview ?: self, NO);
+    MLHapticSelection();
     
     [_callback appLongClicked:_app view:self];
     return nil;
@@ -145,6 +162,16 @@ static UIImage* noImage;
         [_appLabel removeFromSuperview];
         _appLabel = nil;
     }
+#if !TARGET_OS_TV
+    [_placeholderGradient removeFromSuperlayer];
+    _placeholderGradient = nil;
+    [_placeholderIcon removeFromSuperview];
+    _placeholderIcon = nil;
+    [_runningBadge removeFromSuperview];
+    _runningBadge = nil;
+    self.layer.borderColor = MLBorderColor().CGColor;
+    self.layer.borderWidth = 1.0;
+#endif
     
     BOOL noAppImage = false;
     
@@ -171,6 +198,58 @@ static UIImage* noImage;
         noAppImage = true;
     }
     
+#if !TARGET_OS_TV
+    BOOL running = [_app.id isEqualToString:_app.host.currentGame];
+    if (running) {
+        // A labeled pill plus an accent outline instead of a large play glyph
+        // that hides the box art
+        self.layer.borderColor = MLAccentColor().CGColor;
+        self.layer.borderWidth = 3.0;
+        _runningBadge = [self makeRunningBadge];
+        self.accessibilityValue = @"Running";
+    }
+    else {
+        self.accessibilityValue = nil;
+    }
+
+    if (noAppImage) {
+        [_appImage setImage:nil];
+        _placeholderGradient = MLMakeAccentGradient();
+        _placeholderGradient.colors = @[(id)MLColorHex(0x312E81, 1.0).CGColor, (id)MLColorHex(0x1E1C35, 1.0).CGColor];
+        _placeholderGradient.frame = _appImage.bounds;
+        [_appImage.layer insertSublayer:_placeholderGradient atIndex:0];
+
+        _placeholderIcon = [[UIImageView alloc] init];
+        UIImageSymbolConfiguration* config = [UIImageSymbolConfiguration configurationWithPointSize:40 weight:UIImageSymbolWeightMedium];
+        _placeholderIcon.image = [UIImage systemImageNamed:@"gamecontroller.fill" withConfiguration:config];
+        _placeholderIcon.tintColor = [MLTintColor() colorWithAlphaComponent:0.9];
+        _placeholderIcon.contentMode = UIViewContentModeCenter;
+
+        _appLabel = [[UILabel alloc] init];
+        [_appLabel setTextColor:MLTextColor()];
+        [_appLabel setText:_app.name];
+        [_appLabel setFont:MLRoundedFont(20, UIFontWeightBold)];
+        [_appLabel setTextAlignment:NSTextAlignmentCenter];
+        [_appLabel setLineBreakMode:NSLineBreakByTruncatingTail];
+        [_appLabel setNumberOfLines:3];
+        [_appLabel setAdjustsFontSizeToFitWidth:YES];
+        [_appLabel setMinimumScaleFactor:0.7];
+    }
+
+    CGSize frameSize = _appImage.frame.size;
+    CGFloat padding = 12.f;
+    if (_placeholderIcon != nil) {
+        _placeholderIcon.frame = CGRectMake(0, frameSize.height * 0.22, frameSize.width, 52);
+        [_appLabel setFrame:CGRectMake(padding, CGRectGetMaxY(_placeholderIcon.frame) + 10, frameSize.width - 2 * padding, frameSize.height * 0.4)];
+        [_appLabel sizeToFit];
+        _appLabel.frame = CGRectMake(padding, CGRectGetMaxY(_placeholderIcon.frame) + 10, frameSize.width - 2 * padding, MIN(_appLabel.frame.size.height, frameSize.height * 0.4));
+        [self addSubview:_placeholderIcon];
+        [self addSubview:_appLabel];
+    }
+    if (_runningBadge != nil) {
+        [self addSubview:_runningBadge];
+    }
+#else
     if ([_app.id isEqualToString:_app.host.currentGame]) {
         // Only create the app overlay if needed
         _appOverlay = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"Play"]];
@@ -194,21 +273,57 @@ static UIImage* noImage;
     
     [self positionSubviews];
     
-#if TARGET_OS_TV
     [_appImage.overlayContentView addSubview:_appLabel];
     [_appImage.overlayContentView addSubview:_appOverlay];
-#else
-    [self addSubview:_appLabel];
-    [self addSubview:_appOverlay];
 #endif
 }
 
 - (void) buttonSelected:(id)sender {
+#if TARGET_OS_TV
     _appImage.layer.opacity = 0.5f;
+#else
+    // Our own transform scales the tile into its cell, so animate the cell content
+    MLAnimatePress(self.superview ?: self, YES);
+#endif
 }
 - (void) buttonDeselected:(id)sender {
+#if TARGET_OS_TV
     _appImage.layer.opacity = 1.0f;
+#else
+    MLAnimatePress(self.superview ?: self, NO);
+#endif
 }
+
+#if !TARGET_OS_TV
+- (UIView*) makeRunningBadge {
+    UILabel* label = [[UILabel alloc] init];
+    label.text = @"RUNNING";
+    label.font = [UIFont systemFontOfSize:13 weight:UIFontWeightHeavy];
+    label.textColor = [UIColor whiteColor];
+    [label sizeToFit];
+
+    UIImageView* icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"play.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightBold]]];
+    icon.tintColor = [UIColor whiteColor];
+    [icon sizeToFit];
+
+    CGFloat height = 26;
+    CGFloat width = 10 + icon.bounds.size.width + 5 + label.bounds.size.width + 12;
+    UIView* pill = [[UIView alloc] initWithFrame:CGRectMake(10, 10, width, height)];
+    pill.backgroundColor = MLAccentColor();
+    pill.layer.cornerRadius = height / 2;
+    pill.userInteractionEnabled = NO;
+    pill.layer.shadowColor = [UIColor blackColor].CGColor;
+    pill.layer.shadowOpacity = 0.4;
+    pill.layer.shadowRadius = 6;
+    pill.layer.shadowOffset = CGSizeMake(0, 2);
+
+    icon.center = CGPointMake(10 + icon.bounds.size.width / 2, height / 2);
+    label.center = CGPointMake(10 + icon.bounds.size.width + 5 + label.bounds.size.width / 2, height / 2);
+    [pill addSubview:icon];
+    [pill addSubview:label];
+    return pill;
+}
+#endif
 
 - (void) positionSubviews {
     CGFloat padding = 5.f;
@@ -239,10 +354,17 @@ static UIImage* noImage;
     }
     
     // Update the app image if neccessary
+#if TARGET_OS_TV
     if ((_appOverlay != nil && ![_app.id isEqualToString:_app.host.currentGame]) ||
         (_appOverlay == nil && [_app.id isEqualToString:_app.host.currentGame])) {
         [self updateAppImage];
     }
+#else
+    if ((_runningBadge != nil && ![_app.id isEqualToString:_app.host.currentGame]) ||
+        (_runningBadge == nil && [_app.id isEqualToString:_app.host.currentGame])) {
+        [self updateAppImage];
+    }
+#endif
     
 #if !TARGET_OS_TV
     // Show no shadow for hidden apps. Because we adjust the opacity of the

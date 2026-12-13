@@ -7,6 +7,7 @@
 //
 
 #import "LoadingFrameViewController.h"
+#import "../Utility/MLTheme.h"
 
 @implementation LoadingFrameViewController {
     BOOL presented;
@@ -14,6 +15,32 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+#if !TARGET_OS_TV
+    // Frosted backdrop with a compact HUD instead of a flat dimmed screen
+    self.view.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.25];
+    UIVisualEffectView* blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+    blur.frame = self.view.bounds;
+    blur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view insertSubview:blur atIndex:0];
+
+    UIView* hud = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 132, 132)];
+    hud.tag = 0x4D4C;
+    hud.backgroundColor = [MLCardColor() colorWithAlphaComponent:0.92];
+    hud.layer.cornerRadius = 28;
+    hud.layer.cornerCurve = kCACornerCurveContinuous;
+    hud.layer.borderWidth = 1;
+    hud.layer.borderColor = MLBorderColor().CGColor;
+    hud.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    UILabel* label = [[UILabel alloc] initWithFrame:CGRectMake(0, 88, 132, 22)];
+    label.text = @"Connecting…";
+    label.textAlignment = NSTextAlignmentCenter;
+    label.font = MLRoundedFont(15, UIFontWeightSemibold);
+    label.textColor = MLTextColor();
+    [hud addSubview:label];
+    [self.view insertSubview:hud belowSubview:self.loadingSpinner];
+    self.loadingSpinner.color = MLTintColor();
+    self.view.accessibilityLabel = @"Connecting";
+#endif
     // center the loading spinner
     self.loadingSpinner.center = CGPointMake(self.view.frame.size.width / 2, self.view.frame.size.height / 2);
 }
@@ -22,6 +49,11 @@
     [super viewDidLayoutSubviews];
     // keep the loading spinner centered if our size changes
     self.loadingSpinner.center = CGPointMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2);
+#if !TARGET_OS_TV
+    UIView* hud = [self.view viewWithTag:0x4D4C];
+    hud.center = CGPointMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2 + 14);
+    self.loadingSpinner.center = CGPointMake(hud.center.x, hud.frame.origin.y + 52);
+#endif
 }
 
 - (UIViewController*) activeViewController {

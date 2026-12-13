@@ -239,8 +239,17 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
             _scrollView.contentSize = bounds.size;
         }
     }
-    else if (!CGRectEqualToRect(_streamView.frame, bounds)) {
-        _streamView.frame = bounds;
+    else {
+        // Trackpad mode can zoom the stream with a transform, so lay it out with
+        // bounds and center (frame is undefined for transformed views) and drop
+        // the zoom if our size changes.
+        CGRect localBounds = CGRectMake(0, 0, bounds.size.width, bounds.size.height);
+        CGPoint center = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
+        if (!CGRectEqualToRect(_streamView.bounds, localBounds) || !CGPointEqualToPoint(_streamView.center, center)) {
+            _streamView.transform = CGAffineTransformIdentity;
+            _streamView.bounds = localBounds;
+            _streamView.center = center;
+        }
     }
 
     _stageLabel.center = CGPointMake(bounds.size.width / 2, bounds.size.height / 2);
