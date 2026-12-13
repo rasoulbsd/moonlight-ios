@@ -18,8 +18,6 @@ jobs:
   build:
     name: Build (${{ matrix.platform }})
     runs-on: xcode-27
-    # This self-hosted runner only exists upstream
-    if: github.repository == 'moonlight-stream/moonlight-ios'
     strategy:
       fail-fast: false
       matrix:

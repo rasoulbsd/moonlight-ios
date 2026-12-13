@@ -16,7 +16,8 @@ permissions:
 jobs:
   ipa:
     name: Build unsigned IPA
-    runs-on: macos-26
+    # GitHub-hosted image with Xcode 27 (the code uses iOS 27 APIs)
+    runs-on: xcode-27
     timeout-minutes: 60
 
     steps:
@@ -25,11 +26,9 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Select newest Xcode
+      - name: Show Xcode
         run: |
-          ls -d /Applications/Xcode*.app
-          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
-          sudo xcode-select -s "$XCODE"
+          xcode-select -p
           xcodebuild -version
 
       - name: Download dependencies
@@ -69,8 +68,6 @@ jobs:
             --title "Moonlight redesign build ${{ github.run_number }}" \
             --notes "Unsigned IPA from ${{ github.sha }}. Sideload with Sideloadly or AltStore."
 
-      - name: Upload build log on failure
+      - name: Show build log on failure
         if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tail -200 build.log || true
+        run: grep -E "error:" -A3 build.log | head -100 || tail -100 build.log || true
