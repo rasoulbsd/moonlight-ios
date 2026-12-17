@@ -20,4 +20,26 @@ struct KeyEvent {
 + (BOOL)sendKeyEvent:(UIKey*)key down:(BOOL)down;
 + (struct KeyEvent) translateKeyEvent:(unichar) inputChar withModifierFlags:(UIKeyModifierFlags)modifierFlags;
 
+// Input capture: while captured (the default during a stream), the keyboard and
+// mouse go to the host. Ctrl+Option+Shift+Z toggles it, Ctrl+Option+Shift+Q
+// asks to end the stream.
++ (BOOL)inputCaptured;
++ (void)setInputCaptured:(BOOL)captured;
+// Fresh state for a new stream: captured, nothing held
++ (void)resetForNewStream;
+// Release every key and mouse button this app holds down on the host
++ (void)releaseAllKeys;
+
+// Mac shortcuts as Windows shortcuts (Cmd works as Ctrl, Cmd+Tab is Alt+Tab, ...)
+@property (class, nonatomic) BOOL macShortcuts;
+
+#if !TARGET_OS_TV
+// Key commands that claim system shortcuts (Cmd+Space, Cmd+Tab, ...) while captured
++ (NSArray<UIKeyCommand*>*)priorityKeyCommandsWithAction:(SEL)action;
++ (void)handleKeyCommand:(UIKeyCommand*)command;
+#endif
+
 @end
+
+extern NSString* const MLInputCaptureChangedNotification;
+extern NSString* const MLInputQuitRequestedNotification;

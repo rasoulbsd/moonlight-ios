@@ -234,7 +234,7 @@ static NSString* const kScrollSpeedKey = @"ml.trackpad.scrollSpeed";
     }
     for (NSString* key in @[kPinchModeKey, kNaturalScrollingKey, kInertialScrollingKey, kHorizontalScrollingKey,
                             kTapToDragKey, kThreeFingerDragKey, kPointerAccelerationKey, kGestureHapticsKey,
-                            kPointerSpeedKey, kScrollSpeedKey]) {
+                            kPointerSpeedKey, kScrollSpeedKey, @"ml.keyboard.macShortcuts"]) {
         [defaults removeObjectForKey:key];
     }
 }

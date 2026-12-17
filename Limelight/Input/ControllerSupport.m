@@ -8,6 +8,7 @@
 
 #import "ControllerSupport.h"
 #import "Controller.h"
+#import "KeyboardSupport.h"
 
 #import "OnScreenControls.h"
 
@@ -804,6 +805,10 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
 
 -(void) registerMouseCallbacks:(GCMouse*) mouse {
     mouse.mouseInput.mouseMovedHandler = ^(GCMouseInput * _Nonnull mouse, float deltaX, float deltaY) {
+        if (![KeyboardSupport inputCaptured]) {
+            // Released to iPadOS
+            return;
+        }
         self->accumulatedDeltaX += deltaX / MOUSE_SPEED_DIVISOR;
         self->accumulatedDeltaY += -deltaY / MOUSE_SPEED_DIVISOR;
         
@@ -819,14 +824,23 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
     };
     
     mouse.mouseInput.leftButton.pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
+        if (pressed && ![KeyboardSupport inputCaptured]) {
+            return;
+        }
         self->_receivedMouseButtonEvents = YES;
         LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_LEFT);
     };
     mouse.mouseInput.middleButton.pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
+        if (pressed && ![KeyboardSupport inputCaptured]) {
+            return;
+        }
         self->_receivedMouseButtonEvents = YES;
         LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_MIDDLE);
     };
     mouse.mouseInput.rightButton.pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
+        if (pressed && ![KeyboardSupport inputCaptured]) {
+            return;
+        }
         self->_receivedMouseButtonEvents = YES;
         LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
     };
@@ -834,12 +848,18 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
     if (mouse.mouseInput.auxiliaryButtons != nil) {
         if (mouse.mouseInput.auxiliaryButtons.count >= 1) {
             mouse.mouseInput.auxiliaryButtons[0].pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
+                if (pressed && ![KeyboardSupport inputCaptured]) {
+                    return;
+                }
                 self->_receivedMouseButtonEvents = YES;
                 LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_X1);
             };
         }
         if (mouse.mouseInput.auxiliaryButtons.count >= 2) {
             mouse.mouseInput.auxiliaryButtons[1].pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
+                if (pressed && ![KeyboardSupport inputCaptured]) {
+                    return;
+                }
                 self->_receivedMouseButtonEvents = YES;
                 LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_X2);
             };

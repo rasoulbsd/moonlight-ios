@@ -10,6 +10,7 @@
 #import "SettingsViewController.h"
 #import <objc/runtime.h>
 #import "RelativeTouchHandler.h"
+#import "KeyboardSupport.h"
 #import "TemporarySettings.h"
 #import "DataManager.h"
 #import "Utils.h"
@@ -90,6 +91,7 @@ typedef NS_ENUM(NSInteger, MLTrackpadSection) {
     MLTrackpadSectionTaps,
     MLTrackpadSectionThreeFinger,
     MLTrackpadSectionFourFinger,
+    MLTrackpadSectionKeyboard,
     MLTrackpadSectionReset,
     MLTrackpadSectionCount
 };
@@ -114,7 +116,7 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
 
 - (instancetype)init {
     self = [super initWithStyle:UITableViewStyleInsetGrouped];
-    self.title = @"Trackpad Gestures";
+    self.title = @"Trackpad & Keyboard";
     return self;
 }
 
@@ -154,6 +156,7 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
     switch (section) {
         case MLTrackpadSectionPointer: return MLPointerRowCount;
         case MLTrackpadSectionPinch: return 1;
+        case MLTrackpadSectionKeyboard: return 1;
         case MLTrackpadSectionReset: return 1;
         default: return [self gesturesForSection:section].count;
     }
@@ -166,6 +169,7 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
         case MLTrackpadSectionTaps: return @"Taps";
         case MLTrackpadSectionThreeFinger: return @"Three-Finger Swipes";
         case MLTrackpadSectionFourFinger: return @"Four-Finger Swipes";
+        case MLTrackpadSectionKeyboard: return @"Keyboard";
         default: return nil;
     }
 }
@@ -180,6 +184,8 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
             return MLTrackpadSettings.threeFingerDrag ? @"Three-finger swipes are off while three-finger drag is on." : nil;
         case MLTrackpadSectionFourFinger:
             return @"Desktop and window shortcuts are sent as Windows keyboard shortcuts.";
+        case MLTrackpadSectionKeyboard:
+            return @"Cmd works as Ctrl. Cmd+Tab is Alt+Tab, Cmd+Space is Windows search, Cmd+Q is Alt+F4, Cmd+← and → go to the line start and end, Option+← and → move by word, Cmd+Shift+4 is Snipping Tool, Ctrl+← and → switch desktops.\n\nDuring a stream the mouse and keyboard stay in the stream. Ctrl+Option+Shift+Z releases them to the iPad and captures them again, Ctrl+Option+Shift+Q ends the stream.";
         default:
             return nil;
     }
@@ -309,6 +315,8 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
             return [self valueCellWithTitle:@"Pinch with two fingers"
                                       value:[MLTrackpadSettings nameForPinchMode:MLTrackpadSettings.pinchMode]
                                      symbol:@"arrow.up.left.and.arrow.down.right"];
+        case MLTrackpadSectionKeyboard:
+            return [self switchCellWithTitle:@"Mac shortcuts as Windows shortcuts" symbol:@"command" on:KeyboardSupport.macShortcuts tag:100];
         case MLTrackpadSectionReset: {
             UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:@"reset"];
             if (cell == nil) {
@@ -353,6 +361,7 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
             [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:MLTrackpadSectionThreeFinger] withRowAnimation:UITableViewRowAnimationFade];
             break;
         case MLPointerRowHaptics: MLTrackpadSettings.gestureHaptics = sender.on; break;
+        case 100: KeyboardSupport.macShortcuts = sender.on; break;
         default: break;
     }
 }
@@ -388,7 +397,7 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
         [self.navigationController pushViewController:picker animated:YES];
     }
     else if (indexPath.section == MLTrackpadSectionReset) {
-        UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Reset trackpad settings?"
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Reset trackpad and keyboard settings?"
                                                                        message:@"All gestures, speeds and options go back to their defaults."
                                                                 preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
@@ -398,7 +407,7 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
         }]];
         [self presentViewController:alert animated:YES completion:nil];
     }
-    else if (indexPath.section != MLTrackpadSectionPointer) {
+    else if (indexPath.section != MLTrackpadSectionPointer && indexPath.section != MLTrackpadSectionKeyboard) {
         MLTrackpadGesture gesture = (MLTrackpadGesture)[[self gesturesForSection:indexPath.section][indexPath.row] integerValue];
         NSMutableArray* options = [NSMutableArray array];
         for (NSInteger action = 0; action < MLTrackpadActionCount; action++) {
@@ -654,8 +663,8 @@ static const int bitrateTable[] = {
     }
 
     UIButtonConfiguration* config = [UIButtonConfiguration filledButtonConfiguration];
-    config.title = @"Trackpad Gestures";
-    config.subtitle = @"Taps, swipes, pinch to zoom, scrolling";
+    config.title = @"Trackpad & Keyboard";
+    config.subtitle = @"Gestures, scrolling, Mac shortcuts";
     config.image = [UIImage systemImageNamed:@"hand.draw"];
     config.imagePadding = 10;
     config.baseBackgroundColor = MLCardRaisedColor();

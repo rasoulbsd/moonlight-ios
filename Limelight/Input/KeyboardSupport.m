@@ -9,14 +9,235 @@
 #import "KeyboardSupport.h"
 #include <Limelight.h>
 
+NSString* const MLInputCaptureChangedNotification = @"MLInputCaptureChangedNotification";
+NSString* const MLInputQuitRequestedNotification = @"MLInputQuitRequestedNotification";
+
+static NSString* const kMacShortcutsKey = @"ml.keyboard.macShortcuts";
+
+// Win32 virtual key codes used by the shortcut translation
+enum {
+    VK_ML_BACK = 0x08, VK_ML_TAB = 0x09, VK_ML_ESCAPE = 0x1B, VK_ML_END = 0x23, VK_ML_HOME = 0x24,
+    VK_ML_LEFT = 0x25, VK_ML_UP = 0x26, VK_ML_RIGHT = 0x27, VK_ML_DOWN = 0x28, VK_ML_DELETE = 0x2E,
+    VK_ML_D = 0x44, VK_ML_L = 0x4C, VK_ML_S = 0x53, VK_ML_Y = 0x59,
+    VK_ML_LWIN = 0x5B, VK_ML_F4 = 0x73, VK_ML_F11 = 0x7A,
+    VK_ML_LSHIFT = 0xA0, VK_ML_LCONTROL = 0xA2, VK_ML_LMENU = 0xA4,
+};
+
+// A key tapped with modifiers on the host
+typedef struct {
+    short key;
+    BOOL ctrl, alt, shift, win;
+} MLCombo;
+
+static BOOL sCaptured = YES;
+
+// What the held Cmd key is on the host: 0, Ctrl, or Alt while the Cmd+Tab switcher is open
+static short sCmdHostKey = 0;
+// Physical Shift/Alt/Ctrl keys forwarded to the host (their VK code, 0 when up)
+static short sShiftVK = 0, sAltVK = 0, sCtrlVK = 0;
+// VK codes this app holds down on the host
+static NSMutableSet<NSNumber*>* sHostDown;
+// Keys already sent as a complete tap, whose key-up must be swallowed
+static NSMutableSet<NSNumber*>* sConsumed;
+// Keys whose press arrived through pressesBegan (UIKeyboardHIDUsage)
+static NSMutableSet<NSNumber*>* sPressDown;
+// Keys whose press arrived through a key command first, and when
+static NSMutableDictionary<NSNumber*, NSDate*>* sPulsed;
+static NSMutableSet<NSNumber*>* sSwallowUp;
+
+static void MLEnsureState(void) {
+    if (sHostDown == nil) {
+        sHostDown = [NSMutableSet set];
+        sConsumed = [NSMutableSet set];
+        sPressDown = [NSMutableSet set];
+        sPulsed = [NSMutableDictionary dictionary];
+        sSwallowUp = [NSMutableSet set];
+    }
+}
+
+static void MLSendKey(BOOL down, short vk, char modifiers) {
+    if (down) {
+        [sHostDown addObject:@(vk)];
+    }
+    else {
+        [sHostDown removeObject:@(vk)];
+    }
+    LiSendKeyboardEvent(0x8000 | vk, down ? KEY_ACTION_DOWN : KEY_ACTION_UP, modifiers);
+}
+
+static char MLModifiers(BOOL ctrl, BOOL alt, BOOL shift, BOOL win) {
+    char modifiers = 0;
+    if (ctrl) modifiers |= MODIFIER_CTRL;
+    if (alt) modifiers |= MODIFIER_ALT;
+    if (shift) modifiers |= MODIFIER_SHIFT;
+    if (win) modifiers |= MODIFIER_META;
+    return modifiers;
+}
+
+// The modifiers the host has pressed right now (-1 keeps the current value)
+static char MLHostModifiers(int ctrl, int alt, int shift) {
+    BOOL c = ctrl >= 0 ? ctrl : (sCtrlVK != 0 || sCmdHostKey == VK_ML_LCONTROL);
+    BOOL a = alt >= 0 ? alt : (sAltVK != 0 || sCmdHostKey == VK_ML_LMENU);
+    BOOL s = shift >= 0 ? shift : (sShiftVK != 0);
+    return MLModifiers(c, a, s, NO);
+}
+
+static void MLTapKey(short vk, char modifiers) {
+    MLSendKey(YES, vk, modifiers);
+    MLSendKey(NO, vk, modifiers);
+}
+
+// Press the combo's modifiers that aren't already down, tap the key, release them again
+static void MLTapCombo(MLCombo combo) {
+    short pressed[4];
+    int count = 0;
+    BOOL ctrl = NO, alt = NO, shift = NO, win = NO;
+    if (combo.win) {
+        win = YES;
+        MLSendKey(YES, VK_ML_LWIN, MLModifiers(ctrl, alt, shift, win));
+        pressed[count++] = VK_ML_LWIN;
+    }
+    if (combo.ctrl) {
+        ctrl = YES;
+        MLSendKey(YES, VK_ML_LCONTROL, MLModifiers(ctrl, alt, shift, win));
+        pressed[count++] = VK_ML_LCONTROL;
+    }
+    if (combo.alt) {
+        alt = YES;
+        if (sAltVK == 0) {
+            MLSendKey(YES, VK_ML_LMENU, MLModifiers(ctrl, alt, shift, win));
+            pressed[count++] = VK_ML_LMENU;
+        }
+    }
+    if (combo.shift) {
+        shift = YES;
+        if (sShiftVK == 0) {
+            MLSendKey(YES, VK_ML_LSHIFT, MLModifiers(ctrl, alt, shift, win));
+            pressed[count++] = VK_ML_LSHIFT;
+        }
+    }
+    MLTapKey(combo.key, MLModifiers(ctrl, alt, shift, win));
+    while (count > 0) {
+        short vk = pressed[--count];
+        if (vk == VK_ML_LWIN) win = NO;
+        if (vk == VK_ML_LCONTROL) ctrl = NO;
+        if (vk == VK_ML_LMENU) alt = NO;
+        if (vk == VK_ML_LSHIFT) shift = NO;
+        MLSendKey(NO, vk, MLModifiers(ctrl, alt, shift, win));
+    }
+}
+
+// Cmd is held as Ctrl on the host: release it around the combo, then press it again
+static void MLTapWithoutCmd(MLCombo combo) {
+    MLSendKey(NO, VK_ML_LCONTROL, MLHostModifiers(0, -1, -1));
+    // Physically held Shift/Alt stay pressed on the host: release the ones the combo doesn't want
+    short releaseShift = combo.shift ? 0 : sShiftVK;
+    short releaseAlt = combo.alt ? 0 : sAltVK;
+    if (releaseShift) MLSendKey(NO, releaseShift, MLHostModifiers(0, -1, 0));
+    if (releaseAlt) MLSendKey(NO, releaseAlt, MLHostModifiers(0, 0, releaseShift ? 0 : -1));
+
+    MLTapCombo(combo);
+
+    if (releaseAlt) MLSendKey(YES, releaseAlt, MLHostModifiers(0, 1, releaseShift ? 0 : -1));
+    if (releaseShift) MLSendKey(YES, releaseShift, MLHostModifiers(0, -1, 1));
+    MLSendKey(YES, VK_ML_LCONTROL, MLHostModifiers(1, -1, -1));
+}
+
+static void MLReleaseCmd(void) {
+    if (sCmdHostKey != 0) {
+        short vk = sCmdHostKey;
+        sCmdHostKey = 0;
+        MLSendKey(NO, vk, MLHostModifiers(-1, -1, -1));
+    }
+}
+
 @implementation KeyboardSupport
 
++ (BOOL)inputCaptured {
+    return sCaptured;
+}
+
++ (void)setInputCaptured:(BOOL)captured {
+    if (captured == sCaptured) {
+        return;
+    }
+    [self releaseAllKeys];
+    sCaptured = captured;
+    [[NSNotificationCenter defaultCenter] postNotificationName:MLInputCaptureChangedNotification object:nil];
+}
+
++ (void)resetForNewStream {
+    MLEnsureState();
+    sCaptured = YES;
+    sCmdHostKey = 0;
+    sShiftVK = sAltVK = sCtrlVK = 0;
+    [sHostDown removeAllObjects];
+    [sConsumed removeAllObjects];
+    [sPressDown removeAllObjects];
+    [sPulsed removeAllObjects];
+    [sSwallowUp removeAllObjects];
+}
+
++ (void)releaseAllKeys {
+    MLEnsureState();
+    for (NSNumber* vk in [sHostDown allObjects]) {
+        LiSendKeyboardEvent(0x8000 | [vk shortValue], KEY_ACTION_UP, 0);
+    }
+    [sHostDown removeAllObjects];
+    sCmdHostKey = 0;
+    sShiftVK = sAltVK = sCtrlVK = 0;
+    // Keys still held now are released later: don't let their key-up reach the host
+    [sSwallowUp unionSet:sPressDown];
+    [sPressDown removeAllObjects];
+    LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
+    LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
+    LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_MIDDLE);
+}
+
++ (BOOL)macShortcuts {
+    NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
+    return [defaults objectForKey:kMacShortcutsKey] == nil ? YES : [defaults boolForKey:kMacShortcutsKey];
+}
+
++ (void)setMacShortcuts:(BOOL)macShortcuts {
+    [[NSUserDefaults standardUserDefaults] setBool:macShortcuts forKey:kMacShortcutsKey];
+}
+
 + (BOOL)sendKeyEventForPress:(UIPress*)press down:(BOOL)down {
+    MLEnsureState();
     if (press.key != nil) {
-        return [KeyboardSupport sendKeyEvent:press.key down:down];
+        NSNumber* usage = @(press.key.keyCode);
+        if (down) {
+            NSDate* pulsed = sPulsed[usage];
+            if (pulsed != nil) {
+                [sPulsed removeObjectForKey:usage];
+                if (-[pulsed timeIntervalSinceNow] < 0.5) {
+                    // A priority key command already sent this key
+                    [sSwallowUp addObject:usage];
+                    return YES;
+                }
+            }
+            BOOL handled = [self handleUsage:press.key.keyCode down:YES flags:press.key.modifierFlags];
+            if (handled) {
+                [sPressDown addObject:usage];
+            }
+            return handled;
+        }
+        else {
+            if ([sSwallowUp containsObject:usage]) {
+                [sSwallowUp removeObject:usage];
+                return YES;
+            }
+            [sPressDown removeObject:usage];
+            return [self handleUsage:press.key.keyCode down:NO flags:press.key.modifierFlags];
+        }
     }
     else {
         short keyCode;
+
+        if (!sCaptured) {
+            return NO;
+        }
 
         switch (press.type) {
             case UIPressTypeUpArrow:
@@ -45,56 +266,354 @@
 }
 
 + (BOOL)sendKeyEvent:(UIKey*)key down:(BOOL)down {
-    char modifierFlags = 0;
+    MLEnsureState();
+    return [self handleUsage:key.keyCode down:down flags:key.modifierFlags];
+}
+
++ (BOOL)handleUsage:(UIKeyboardHIDUsage)usage down:(BOOL)down flags:(UIKeyModifierFlags)flags {
+    NSNumber* usageKey = @(usage);
+    const UIKeyModifierFlags hyper = UIKeyModifierControl | UIKeyModifierAlternate | UIKeyModifierShift;
+
+    // Ctrl+Option+Shift+Z releases or captures the keyboard and mouse,
+    // Ctrl+Option+Shift+Q ends the stream (as in Moonlight for PC)
+    if (down && (flags & (hyper | UIKeyModifierCommand)) == hyper &&
+        (usage == UIKeyboardHIDUsageKeyboardZ || usage == UIKeyboardHIDUsageKeyboardQ)) {
+        [sConsumed addObject:usageKey];
+        if (usage == UIKeyboardHIDUsageKeyboardZ) {
+            [self setInputCaptured:!sCaptured];
+        }
+        else {
+            [self releaseAllKeys];
+            [[NSNotificationCenter defaultCenter] postNotificationName:MLInputQuitRequestedNotification object:nil];
+        }
+        return YES;
+    }
+    if (!down && [sConsumed containsObject:usageKey]) {
+        [sConsumed removeObject:usageKey];
+        return YES;
+    }
+
+    if (!sCaptured) {
+        // Released: the keys belong to iPadOS
+        return NO;
+    }
+
+    BOOL extended = NO;
+    short vk = [self vkForUsage:usage extended:&extended];
+    if (vk == 0) {
+        return NO;
+    }
+
+    if (![self macShortcuts]) {
+        char modifierFlags = 0;
+        if (flags & UIKeyModifierShift) {
+            modifierFlags |= MODIFIER_SHIFT;
+        }
+        if (flags & UIKeyModifierAlternate) {
+            modifierFlags |= MODIFIER_ALT;
+        }
+        if (flags & UIKeyModifierControl) {
+            modifierFlags |= MODIFIER_CTRL;
+        }
+        if (flags & UIKeyModifierCommand) {
+            modifierFlags |= MODIFIER_META;
+        }
+        if (extended) {
+            modifierFlags |= MODIFIER_EXTENDED;
+        }
+        if (down || [sHostDown containsObject:@(vk)]) {
+            MLSendKey(down, vk, modifierFlags);
+        }
+        return YES;
+    }
+
+    return [self handleMacUsage:usage vk:vk extended:extended down:down flags:flags];
+}
+
+// Mac shortcuts as Windows shortcuts. Cmd is held on the host as Ctrl (so Cmd+click is
+// Ctrl+click). Shortcuts that differ between the systems are sent as a complete tap with
+// the right modifiers, with the held Ctrl released around it.
++ (BOOL)handleMacUsage:(UIKeyboardHIDUsage)usage vk:(short)vk extended:(BOOL)extended down:(BOOL)down flags:(UIKeyModifierFlags)flags {
+    NSNumber* usageKey = @(usage);
+    char extendedFlag = extended ? MODIFIER_EXTENDED : 0;
+
+    // Plain modifiers go through as themselves
+    switch (usage) {
+        case UIKeyboardHIDUsageKeyboardLeftShift:
+        case UIKeyboardHIDUsageKeyboardRightShift:
+            sShiftVK = down ? vk : 0;
+            if (down || [sHostDown containsObject:@(vk)]) MLSendKey(down, vk, MLHostModifiers(-1, -1, -1));
+            return YES;
+        case UIKeyboardHIDUsageKeyboardLeftAlt:
+        case UIKeyboardHIDUsageKeyboardRightAlt:
+            sAltVK = down ? vk : 0;
+            if (down || [sHostDown containsObject:@(vk)]) MLSendKey(down, vk, MLHostModifiers(-1, -1, -1));
+            return YES;
+        case UIKeyboardHIDUsageKeyboardLeftControl:
+        case UIKeyboardHIDUsageKeyboardRightControl:
+            sCtrlVK = down ? vk : 0;
+            if (down || [sHostDown containsObject:@(vk)]) MLSendKey(down, vk, MLHostModifiers(-1, -1, -1));
+            return YES;
+        case UIKeyboardHIDUsageKeyboardLeftGUI:
+        case UIKeyboardHIDUsageKeyboardRightGUI:
+            if (down) {
+                if (sCmdHostKey == 0) {
+                    sCmdHostKey = VK_ML_LCONTROL;
+                    MLSendKey(YES, VK_ML_LCONTROL, MLHostModifiers(-1, -1, -1));
+                }
+            }
+            else {
+                MLReleaseCmd();
+            }
+            return YES;
+        default:
+            break;
+    }
+
+    if (!down) {
+        if ([sConsumed containsObject:usageKey]) {
+            [sConsumed removeObject:usageKey];
+        }
+        else if ([sHostDown containsObject:@(vk)]) {
+            MLSendKey(NO, vk, MLHostModifiers(-1, -1, -1) | extendedFlag);
+        }
+        return YES;
+    }
+
+    BOOL shift = (flags & UIKeyModifierShift) != 0;
+    BOOL alt = (flags & UIKeyModifierAlternate) != 0;
+    BOOL ctrl = (flags & UIKeyModifierControl) != 0;
+    BOOL cmd = (flags & UIKeyModifierCommand) != 0;
+
+    // -- Cmd shortcuts. Keys pressed with Cmd are always tapped, so none can get stuck down.
+    if (cmd && sCmdHostKey != 0) {
+        [sConsumed addObject:usageKey];
+
+        // Cmd+Tab: Windows app switcher (Alt stays held until Cmd is released)
+        if (usage == UIKeyboardHIDUsageKeyboardTab) {
+            if (sCmdHostKey != VK_ML_LMENU) {
+                MLSendKey(NO, VK_ML_LCONTROL, MLHostModifiers(0, -1, -1));
+                sCmdHostKey = VK_ML_LMENU;
+                MLSendKey(YES, VK_ML_LMENU, MLHostModifiers(-1, 1, -1));
+            }
+            MLTapKey(VK_ML_TAB, MLHostModifiers(-1, 1, -1));
+            return YES;
+        }
+        if (sCmdHostKey == VK_ML_LMENU) {
+            // Arrows/Escape while the switcher is open
+            MLTapKey(vk, MLHostModifiers(-1, 1, -1) | extendedFlag);
+            return YES;
+        }
+
+        MLCombo combo = { 0 };
+        switch (usage) {
+            case UIKeyboardHIDUsageKeyboardSpacebar:
+                combo = (MLCombo){ VK_ML_S, .win = YES }; // Spotlight -> Windows search
+                break;
+            case UIKeyboardHIDUsageKeyboardQ:
+                combo = ctrl ? (MLCombo){ VK_ML_L, .win = YES } : (MLCombo){ VK_ML_F4, .alt = YES }; // lock / quit
+                break;
+            case UIKeyboardHIDUsageKeyboardZ:
+                if (shift) combo = (MLCombo){ VK_ML_Y, .ctrl = YES }; // redo
+                break;
+            case UIKeyboardHIDUsageKeyboardM:
+                combo = (MLCombo){ VK_ML_DOWN, .win = YES }; // minimize
+                break;
+            case UIKeyboardHIDUsageKeyboardH:
+                if (!alt) combo = (MLCombo){ VK_ML_DOWN, .win = YES }; // hide
+                break;
+            case UIKeyboardHIDUsageKeyboardF:
+                if (ctrl) combo = (MLCombo){ VK_ML_F11 }; // fullscreen
+                break;
+            case UIKeyboardHIDUsageKeyboardLeftArrow:
+                combo = (MLCombo){ VK_ML_HOME, .shift = shift }; // line start
+                break;
+            case UIKeyboardHIDUsageKeyboardRightArrow:
+                combo = (MLCombo){ VK_ML_END, .shift = shift }; // line end
+                break;
+            case UIKeyboardHIDUsageKeyboardUpArrow:
+                combo = (MLCombo){ VK_ML_HOME, .ctrl = YES, .shift = shift }; // document start
+                break;
+            case UIKeyboardHIDUsageKeyboardDownArrow:
+                combo = (MLCombo){ VK_ML_END, .ctrl = YES, .shift = shift }; // document end
+                break;
+            case UIKeyboardHIDUsageKeyboardEscape:
+            case 669: // Globe, sent as Escape
+                if (alt) combo = (MLCombo){ VK_ML_ESCAPE, .ctrl = YES, .shift = YES }; // Force Quit -> Task Manager
+                break;
+            case UIKeyboardHIDUsageKeyboard3:
+            case UIKeyboardHIDUsageKeyboard4:
+            case UIKeyboardHIDUsageKeyboard5:
+                if (shift) combo = (MLCombo){ VK_ML_S, .win = YES, .shift = YES }; // screenshot -> Snipping Tool
+                break;
+            case UIKeyboardHIDUsageKeyboardDeleteOrBackspace:
+                combo = (MLCombo){ VK_ML_BACK, .ctrl = YES }; // delete word (closest match)
+                break;
+            default:
+                break;
+        }
+        if (combo.key != 0) {
+            MLTapWithoutCmd(combo);
+            return YES;
+        }
+
+        // Everything else: the same key with Ctrl (Cmd+C, Cmd+S, Cmd+F, ...)
+        MLTapKey(vk, MLHostModifiers(1, -1, -1) | extendedFlag);
+        return YES;
+    }
+
+    // -- Option shortcuts (text navigation)
+    if (alt && !ctrl && !cmd) {
+        short target = 0;
+        switch (usage) {
+            case UIKeyboardHIDUsageKeyboardLeftArrow: target = VK_ML_LEFT; break;
+            case UIKeyboardHIDUsageKeyboardRightArrow: target = VK_ML_RIGHT; break;
+            case UIKeyboardHIDUsageKeyboardUpArrow: target = VK_ML_UP; break;
+            case UIKeyboardHIDUsageKeyboardDownArrow: target = VK_ML_DOWN; break;
+            case UIKeyboardHIDUsageKeyboardDeleteOrBackspace: target = VK_ML_BACK; break;
+            case UIKeyboardHIDUsageKeyboardDeleteForward: target = VK_ML_DELETE; break;
+            default: break;
+        }
+        if (target != 0) {
+            [sConsumed addObject:usageKey];
+            // Option is Alt on the host: release it around a Ctrl+key tap
+            short altVK = sAltVK;
+            if (altVK) MLSendKey(NO, altVK, MLHostModifiers(-1, 0, -1));
+            sAltVK = 0;
+            MLTapCombo((MLCombo){ target, .ctrl = YES, .shift = shift });
+            sAltVK = altVK;
+            if (altVK) MLSendKey(YES, altVK, MLHostModifiers(-1, 1, -1));
+            return YES;
+        }
+    }
+
+    // -- Control+arrows: macOS Spaces / Mission Control
+    if (ctrl && !cmd && !alt) {
+        MLCombo target = { 0 };
+        switch (usage) {
+            case UIKeyboardHIDUsageKeyboardLeftArrow: target = (MLCombo){ VK_ML_LEFT, .ctrl = YES, .win = YES }; break;
+            case UIKeyboardHIDUsageKeyboardRightArrow: target = (MLCombo){ VK_ML_RIGHT, .ctrl = YES, .win = YES }; break;
+            case UIKeyboardHIDUsageKeyboardUpArrow: target = (MLCombo){ VK_ML_TAB, .win = YES }; break;
+            case UIKeyboardHIDUsageKeyboardDownArrow: target = (MLCombo){ VK_ML_D, .win = YES }; break;
+            default: break;
+        }
+        if (target.key != 0) {
+            [sConsumed addObject:usageKey];
+            short ctrlVK = sCtrlVK;
+            if (ctrlVK) MLSendKey(NO, ctrlVK, MLHostModifiers(0, -1, -1));
+            sCtrlVK = 0;
+            MLTapCombo(target);
+            sCtrlVK = ctrlVK;
+            if (ctrlVK) MLSendKey(YES, ctrlVK, MLHostModifiers(1, -1, -1));
+            return YES;
+        }
+    }
+
+    MLSendKey(YES, vk, MLHostModifiers(-1, -1, -1) | extendedFlag);
+    return YES;
+}
+
+#if !TARGET_OS_TV
++ (NSArray<UIKeyCommand*>*)priorityKeyCommandsWithAction:(SEL)action {
+    // Shortcuts iPadOS would otherwise act on itself. Apple still keeps some of
+    // them (like the app switcher) from every app.
+    const UIKeyModifierFlags cmd = UIKeyModifierCommand;
+    const UIKeyModifierFlags hyper = UIKeyModifierControl | UIKeyModifierAlternate | UIKeyModifierShift;
+    NSArray* specs = @[
+        @[@" ", @(cmd)], @[@" ", @(cmd | UIKeyModifierShift)], @[@" ", @(cmd | UIKeyModifierAlternate)],
+        @[@"\t", @(cmd)], @[@"\t", @(cmd | UIKeyModifierShift)],
+        @[@"h", @(cmd)], @[@"m", @(cmd)], @[@"q", @(cmd)], @[@"q", @(cmd | UIKeyModifierControl)],
+        @[@"f", @(cmd | UIKeyModifierControl)], @[@"d", @(cmd | UIKeyModifierAlternate)],
+        @[@"3", @(cmd | UIKeyModifierShift)], @[@"4", @(cmd | UIKeyModifierShift)], @[@"5", @(cmd | UIKeyModifierShift)],
+        @[UIKeyInputEscape, @(cmd | UIKeyModifierAlternate)],
+        @[@".", @(cmd)], @[@"/", @(cmd)],
+        @[@"z", @(hyper)], @[@"q", @(hyper)],
+    ];
+    NSMutableArray<UIKeyCommand*>* commands = [NSMutableArray arrayWithCapacity:specs.count];
+    for (NSArray* spec in specs) {
+        UIKeyCommand* command = [UIKeyCommand keyCommandWithInput:spec[0]
+                                                    modifierFlags:[spec[1] integerValue]
+                                                           action:action];
+        command.wantsPriorityOverSystemBehavior = YES;
+        [commands addObject:command];
+    }
+    return commands;
+}
+
++ (void)handleKeyCommand:(UIKeyCommand*)command {
+    MLEnsureState();
+    NSString* input = command.input;
+    UIKeyboardHIDUsage usage = (UIKeyboardHIDUsage)0;
+    if ([input isEqualToString:@" "]) usage = UIKeyboardHIDUsageKeyboardSpacebar;
+    else if ([input isEqualToString:@"\t"]) usage = UIKeyboardHIDUsageKeyboardTab;
+    else if ([input isEqualToString:UIKeyInputEscape]) usage = UIKeyboardHIDUsageKeyboardEscape;
+    else if ([input isEqualToString:UIKeyInputLeftArrow]) usage = UIKeyboardHIDUsageKeyboardLeftArrow;
+    else if ([input isEqualToString:UIKeyInputRightArrow]) usage = UIKeyboardHIDUsageKeyboardRightArrow;
+    else if ([input isEqualToString:UIKeyInputUpArrow]) usage = UIKeyboardHIDUsageKeyboardUpArrow;
+    else if ([input isEqualToString:UIKeyInputDownArrow]) usage = UIKeyboardHIDUsageKeyboardDownArrow;
+    else if ([input isEqualToString:@"."]) usage = UIKeyboardHIDUsageKeyboardPeriod;
+    else if ([input isEqualToString:@"/"]) usage = UIKeyboardHIDUsageKeyboardSlash;
+    else if (input.length == 1) {
+        unichar c = [input characterAtIndex:0];
+        if (c >= 'a' && c <= 'z') usage = (UIKeyboardHIDUsage)(UIKeyboardHIDUsageKeyboardA + (c - 'a'));
+        else if (c >= '1' && c <= '9') usage = (UIKeyboardHIDUsage)(UIKeyboardHIDUsageKeyboard1 + (c - '1'));
+    }
+    if (usage == 0) {
+        return;
+    }
+
+    NSNumber* usageKey = @(usage);
+    if ([sPressDown containsObject:usageKey]) {
+        // pressesBegan already delivered this key
+        return;
+    }
+
+    // Key commands only report the press: send the whole key
+    [self handleUsage:usage down:YES flags:command.modifierFlags];
+    [self handleUsage:usage down:NO flags:command.modifierFlags];
+    sPulsed[usageKey] = [NSDate date];
+}
+#endif
+
+// Converts a UIKeyboardHIDUsage value to a Win32 VK_* value (0 if there's none)
++ (short)vkForUsage:(UIKeyboardHIDUsage)usage extended:(BOOL*)extended {
     short keyCode = 0;
-    
-    if (key.modifierFlags & UIKeyModifierShift) {
-        modifierFlags |= MODIFIER_SHIFT;
-    }
-    if (key.modifierFlags & UIKeyModifierAlternate) {
-        modifierFlags |= MODIFIER_ALT;
-    }
-    if (key.modifierFlags & UIKeyModifierControl) {
-        modifierFlags |= MODIFIER_CTRL;
-    }
-    if (key.modifierFlags & UIKeyModifierCommand) {
-        modifierFlags |= MODIFIER_META;
-    }
-    
+    *extended = NO;
+
     // This converts UIKeyboardHIDUsage values to Win32 VK_* values
     // https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes
-    if (key.keyCode >= UIKeyboardHIDUsageKeyboardA &&
-        key.keyCode <= UIKeyboardHIDUsageKeyboardZ) {
-        keyCode = (key.keyCode - UIKeyboardHIDUsageKeyboardA) + 0x41;
+    if (usage >= UIKeyboardHIDUsageKeyboardA &&
+        usage <= UIKeyboardHIDUsageKeyboardZ) {
+        keyCode = (usage - UIKeyboardHIDUsageKeyboardA) + 0x41;
     }
-    else if (key.keyCode == UIKeyboardHIDUsageKeyboard0) {
+    else if (usage == UIKeyboardHIDUsageKeyboard0) {
         // This key is at the beginning of the VK_ range but the end
         // of the UIKeyboardHIDUsageKeyboard range.
         keyCode = 0x30;
     }
-    else if (key.keyCode >= UIKeyboardHIDUsageKeyboard1 &&
-             key.keyCode <= UIKeyboardHIDUsageKeyboard9) {
-        keyCode = (key.keyCode - UIKeyboardHIDUsageKeyboard1) + 0x31;
+    else if (usage >= UIKeyboardHIDUsageKeyboard1 &&
+             usage <= UIKeyboardHIDUsageKeyboard9) {
+        keyCode = (usage - UIKeyboardHIDUsageKeyboard1) + 0x31;
     }
-    else if (key.keyCode == UIKeyboardHIDUsageKeypad0) {
+    else if (usage == UIKeyboardHIDUsageKeypad0) {
         // This key is at the beginning of the VK_ range but the end
         // of the UIKeyboardHIDUsageKeypad range.
         keyCode = 0x60;
     }
-    else if (key.keyCode >= UIKeyboardHIDUsageKeypad1 &&
-             key.keyCode <= UIKeyboardHIDUsageKeypad9) {
-        keyCode = (key.keyCode - UIKeyboardHIDUsageKeypad1) + 0x61;
+    else if (usage >= UIKeyboardHIDUsageKeypad1 &&
+             usage <= UIKeyboardHIDUsageKeypad9) {
+        keyCode = (usage - UIKeyboardHIDUsageKeypad1) + 0x61;
     }
-    else if (key.keyCode >= UIKeyboardHIDUsageKeyboardF1 &&
-             key.keyCode <= UIKeyboardHIDUsageKeyboardF12) {
-        keyCode = (key.keyCode - UIKeyboardHIDUsageKeyboardF1) + 0x70;
+    else if (usage >= UIKeyboardHIDUsageKeyboardF1 &&
+             usage <= UIKeyboardHIDUsageKeyboardF12) {
+        keyCode = (usage - UIKeyboardHIDUsageKeyboardF1) + 0x70;
     }
-    else if (key.keyCode >= UIKeyboardHIDUsageKeyboardF13 &&
-             key.keyCode <= UIKeyboardHIDUsageKeyboardF24) {
-        keyCode = (key.keyCode - UIKeyboardHIDUsageKeyboardF13) + 0x7C;
+    else if (usage >= UIKeyboardHIDUsageKeyboardF13 &&
+             usage <= UIKeyboardHIDUsageKeyboardF24) {
+        keyCode = (usage - UIKeyboardHIDUsageKeyboardF13) + 0x7C;
     }
     else {
-        switch (key.keyCode) {
+        switch (usage) {
             case UIKeyboardHIDUsageKeyboardReturnOrEnter:
                 keyCode = 0x0D;
                 break;
@@ -202,7 +721,7 @@
                 break;
             case UIKeyboardHIDUsageKeypadEnter:
                 keyCode = 0x0D;
-                modifierFlags |= MODIFIER_EXTENDED;
+                *extended = YES;
                 break;
             case UIKeyboardHIDUsageKeypadPeriod:
                 keyCode = 0x6E;
@@ -253,16 +772,13 @@
                 keyCode = 0x1B; // This value corresponds to "Escape", which is missing from most Apple branded iPad keyboards.
                 break;
             default:
-                NSLog(@"Unhandled HID usage: %lu", (unsigned long)key.keyCode);
-                assert(0);
-                return false;
+                NSLog(@"Unhandled HID usage: %lu", (unsigned long)usage);
+                return 0;
         }
     }
     
-    LiSendKeyboardEvent(0x8000 | keyCode,
-                        down ? KEY_ACTION_DOWN : KEY_ACTION_UP,
-                        modifierFlags);
-    return true;
+    
+    return keyCode;
 }
 
 + (struct KeyEvent)translateKeyEvent:(unichar)inputChar withModifierFlags:(UIKeyModifierFlags)modifierFlags {

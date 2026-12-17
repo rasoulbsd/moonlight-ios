@@ -12,6 +12,8 @@
 #import "StreamManager.h"
 #import "ControllerSupport.h"
 #import "DataManager.h"
+#import "KeyboardSupport.h"
+#import "../Utility/MLTheme.h"
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -57,6 +59,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     
 #if !TARGET_OS_TV
     UIScreenEdgePanGestureRecognizer *_exitSwipeRecognizer;
+    UIView *_inputHintView;
 #endif
 }
 
@@ -111,6 +114,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [_spinner sizeToFit];
     [_spinner startAnimating];
     _spinner.center = CGPointMake(self.view.frame.size.width / 2, self.view.frame.size.height / 2 - _stageLabel.frame.size.height - _spinner.frame.size.height);
+    
+    // A new stream starts with the keyboard and mouse captured
+    [KeyboardSupport resetForNewStream];
     
     _controllerSupport = [[ControllerSupport alloc] initWithConfig:self.streamConfig delegate:self];
     _inactivityTimer = nil;
@@ -183,6 +189,16 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [[NSNotificationCenter defaultCenter] addObserver: self
                                              selector: @selector(applicationDidEnterBackground:)
                                                  name: UIApplicationDidEnterBackgroundNotification
+                                               object: nil];
+    
+    [[NSNotificationCenter defaultCenter] addObserver: self
+                                             selector: @selector(inputCaptureChanged:)
+                                                 name: MLInputCaptureChangedNotification
+                                               object: nil];
+    
+    [[NSNotificationCenter defaultCenter] addObserver: self
+                                             selector: @selector(inputQuitRequested:)
+                                                 name: MLInputQuitRequestedNotification
                                                object: nil];
 
 #if 0
@@ -355,6 +371,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 }
 
 - (void) returnToMainFrame {
+    // Let go of anything still held on the host
+    [KeyboardSupport releaseAllKeys];
+    
     // Reset display mode back to default
     [self updatePreferredDisplayMode:NO];
     
@@ -366,6 +385,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 
 // This will fire if the user opens control center or gets a low battery message
 - (void)applicationWillResignActive:(NSNotification *)notification {
+    // Key-ups won't reach us while another app or system UI is in front
+    [KeyboardSupport releaseAllKeys];
+    
     if (_inactivityTimer != nil) {
         [_inactivityTimer invalidate];
     }
@@ -437,6 +459,13 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         [self->_streamView showOnScreenControls];
         
         [self->_controllerSupport connectionEstablished];
+        
+#if !TARGET_OS_TV
+        if (GCKeyboard.coalescedKeyboard != nil || [GCMouse mice].count > 0) {
+            [self showInputHint:@"⌃⌥⇧Z releases the mouse and keyboard · ⌃⌥⇧Q ends the stream"
+                         symbol:@"keyboard"];
+        }
+#endif
         
         if (self->_settings.statsOverlay) {
             self->_statsUpdateTimer = [NSTimer scheduledTimerWithTimeInterval:1.0f
@@ -713,6 +742,90 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 #endif
 }
 
+- (void)inputCaptureChanged:(NSNotification *)notification {
+#if !TARGET_OS_TV
+    [self setNeedsUpdateOfPrefersPointerLocked];
+    [self setNeedsUpdateOfHomeIndicatorAutoHidden];
+    [self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+    if ([KeyboardSupport inputCaptured]) {
+        [self showInputHint:@"Mouse and keyboard captured" symbol:@"lock.fill"];
+    }
+    else {
+        [self showInputHint:@"Released to iPad · ⌃⌥⇧Z to capture again" symbol:@"lock.open.fill"];
+    }
+    MLHapticTap();
+#endif
+}
+
+- (void)inputQuitRequested:(NSNotification *)notification {
+    Log(LOG_I, @"Keyboard combo requested stream exit");
+    
+    [self returnToMainFrame];
+}
+
+#if !TARGET_OS_TV
+// A small pill at the top of the stream that fades away by itself
+- (void)showInputHint:(NSString*)text symbol:(NSString*)symbol {
+    [_inputHintView removeFromSuperview];
+    
+    UIVisualEffectView* pill = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+    pill.userInteractionEnabled = NO;
+    pill.layer.cornerRadius = 18;
+    pill.layer.cornerCurve = kCACornerCurveContinuous;
+    pill.layer.borderWidth = 1;
+    pill.layer.borderColor = MLBorderColor().CGColor;
+    pill.clipsToBounds = YES;
+    pill.translatesAutoresizingMaskIntoConstraints = NO;
+    
+    UIImageView* icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol]];
+    icon.tintColor = MLTintColor();
+    icon.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold];
+    
+    UILabel* label = [[UILabel alloc] init];
+    label.text = text;
+    label.textColor = MLTextColor();
+    label.font = MLRoundedFont(14, UIFontWeightSemibold);
+    label.adjustsFontSizeToFitWidth = YES;
+    label.minimumScaleFactor = 0.7;
+    
+    UIStackView* row = [[UIStackView alloc] initWithArrangedSubviews:@[icon, label]];
+    row.spacing = 8;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    [pill.contentView addSubview:row];
+    [self.view addSubview:pill];
+    
+    UILayoutGuide* safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [row.topAnchor constraintEqualToAnchor:pill.contentView.topAnchor constant:9],
+        [row.bottomAnchor constraintEqualToAnchor:pill.contentView.bottomAnchor constant:-9],
+        [row.leadingAnchor constraintEqualToAnchor:pill.contentView.leadingAnchor constant:16],
+        [row.trailingAnchor constraintEqualToAnchor:pill.contentView.trailingAnchor constant:-16],
+        [pill.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12],
+        [pill.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        [pill.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-32],
+    ]];
+    _inputHintView = pill;
+    
+    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
+    pill.alpha = 0;
+    if (!reduceMotion) {
+        pill.transform = CGAffineTransformMakeTranslation(0, -12);
+    }
+    [UIView animateWithDuration:0.25 animations:^{
+        pill.alpha = 1;
+        pill.transform = CGAffineTransformIdentity;
+    }];
+    [UIView animateWithDuration:0.4 delay:3.0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
+        pill.alpha = 0;
+    } completion:^(BOOL finished) {
+        if (finished) {
+            [pill removeFromSuperview];
+        }
+    }];
+}
+#endif
+
 - (void) streamExitRequested {
     Log(LOG_I, @"Gamepad combo requested stream exit");
     
@@ -741,7 +854,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 #if !TARGET_OS_TV
 // Require a confirmation when streaming to activate a system gesture
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures {
-    return UIRectEdgeAll;
+    return [KeyboardSupport inputCaptured] ? UIRectEdgeAll : UIRectEdgeNone;
 }
 
 - (BOOL)prefersHomeIndicatorAutoHidden {
@@ -758,6 +871,14 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         return YES;
     }
     
+    if ([KeyboardSupport inputCaptured] &&
+        [GCMouse mice].count > 0 &&
+        [_streamView getCurrentOscState] == OnScreenControlsLevelOff &&
+        _userIsInteracting == NO) {
+        // Same for a captured mouse or trackpad (an iPad with a Magic Keyboard)
+        return YES;
+    }
+    
     return NO;
 }
 
@@ -770,8 +891,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 - (BOOL)prefersPointerLocked {
     // Pointer lock breaks the UIKit mouse APIs, which is a problem because
     // GCMouse is horribly broken on iOS 14.0 for certain mice. Only lock
-    // the cursor if there is a GCMouse present.
-    return [GCMouse mice].count > 0;
+    // the cursor if there is a GCMouse present. Ctrl+Option+Shift+Z frees it.
+    return [GCMouse mice].count > 0 && [KeyboardSupport inputCaptured];
 }
 #endif
 

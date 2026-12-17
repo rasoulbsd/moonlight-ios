@@ -499,6 +499,11 @@
 #if !TARGET_OS_TV
     UITouch* touch = [touches anyObject];
     if (touch.type == UITouchTypeIndirectPointer) {
+        if (![KeyboardSupport inputCaptured]) {
+            // The mouse is released to iPadOS: clicks stay on this device
+            return YES;
+        }
+        
         // iPhone only supports mice through AssistiveTouch, which doesn't always
         // give us the mouse buttons through GCMouse. Use these button events until
         // GCMouse delivers one, so each click isn't sent to the host twice.
@@ -575,7 +580,9 @@
         // don't require this, but we do it anyway for them too.
         // Cursor movement without a button held down is handled
         // in pointerInteraction:regionForRequest:defaultRegion.
-        [self updateCursorLocation:[touch locationInView:self] isMouse:YES];
+        if ([KeyboardSupport inputCaptured]) {
+            [self updateCursorLocation:[touch locationInView:self] isMouse:YES];
+        }
         return;
     }
 #endif
@@ -618,6 +625,21 @@
     
     if (!handled) {
         [super pressesEnded:presses withEvent:event];
+    }
+}
+
+- (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    BOOL handled = NO;
+    
+    for (UIPress* press in presses) {
+        // Treat it like the key being let go, so nothing stays held on the host
+        if ([KeyboardSupport sendKeyEventForPress:press down:NO]) {
+            handled = YES;
+        }
+    }
+    
+    if (!handled) {
+        [super pressesCancelled:presses withEvent:event];
     }
 }
 
@@ -693,6 +715,11 @@
 - (UIPointerRegion *)pointerInteraction:(UIPointerInteraction *)interaction
                        regionForRequest:(UIPointerRegionRequest *)request
                           defaultRegion:(UIPointerRegion *)defaultRegion {
+    if (![KeyboardSupport inputCaptured]) {
+        // Released: show the normal iPad pointer and keep it off the host
+        return nil;
+    }
+    
     if ([GCMouse current] != nil) {
         // We'll handle this with GCMouse. On iPhone, the system pointer comes from
         // AssistiveTouch, so keep it hidden over the stream (see styleForRegion)
@@ -724,6 +751,11 @@
 }
 
 - (void)mouseWheelMovedContinuous:(UIPanGestureRecognizer *)gesture {
+    if (![KeyboardSupport inputCaptured]) {
+        lastScrollTranslation = CGPointMake(0, 0);
+        return;
+    }
+    
     switch (gesture.state) {
         case UIGestureRecognizerStateBegan:
         case UIGestureRecognizerStateChanged:
@@ -758,6 +790,11 @@
 }
 
 - (void)mouseWheelMovedDiscrete:(UIPanGestureRecognizer *)gesture {
+    if (![KeyboardSupport inputCaptured]) {
+        lastScrollTranslation = CGPointMake(0, 0);
+        return;
+    }
+    
     switch (gesture.state) {
         case UIGestureRecognizerStateBegan:
         case UIGestureRecognizerStateChanged:
@@ -856,12 +893,24 @@
 }
 
 - (void)specialCharPressed:(UIKeyCommand *)cmd {
+    if (![KeyboardSupport inputCaptured]) {
+        return;
+    }
     struct KeyEvent event = [KeyboardSupport translateKeyEvent:0x20 withModifierFlags:[cmd modifierFlags]];
     event.keycode = [[dictCodes valueForKey:[cmd input]] intValue];
     [self sendLowLevelEvent:event];
 }
 
+#if !TARGET_OS_TV
+- (void)priorityKeyPressed:(UIKeyCommand *)cmd {
+    [KeyboardSupport handleKeyCommand:cmd];
+}
+#endif
+
 - (void)keyPressed:(UIKeyCommand *)cmd {
+    if (![KeyboardSupport inputCaptured]) {
+        return;
+    }
     struct KeyEvent event = [KeyboardSupport translateKeyEvent:[[cmd input] characterAtIndex:0] withModifierFlags:[cmd modifierFlags]];
     [self sendLowLevelEvent:event];
 }
@@ -892,6 +941,12 @@
     NSString *charset = @"qwertyuiopasdfghjklzxcvbnm1234567890\t§[]\\'\"/.,`<>-´ç+`¡'º;ñ= ";
     
     NSMutableArray<UIKeyCommand *> * commands = [NSMutableArray<UIKeyCommand *> array];
+#if !TARGET_OS_TV
+    // While the stream has the keyboard, ask for system shortcuts like Cmd+Space too
+    if ([KeyboardSupport inputCaptured]) {
+        [commands addObjectsFromArray:[KeyboardSupport priorityKeyCommandsWithAction:@selector(priorityKeyPressed:)]];
+    }
+#endif
     dictCodes = [[NSDictionary alloc] initWithObjectsAndKeys: [NSNumber numberWithInt: 0x0d], @"\r", [NSNumber numberWithInt: 0x08], @"\b", [NSNumber numberWithInt: 0x1b], UIKeyInputEscape, [NSNumber numberWithInt: 0x28], UIKeyInputDownArrow, [NSNumber numberWithInt: 0x26], UIKeyInputUpArrow, [NSNumber numberWithInt: 0x25], UIKeyInputLeftArrow, [NSNumber numberWithInt: 0x27], UIKeyInputRightArrow, nil];
     
     [charset enumerateSubstringsInRange:NSMakeRange(0, charset.length)
