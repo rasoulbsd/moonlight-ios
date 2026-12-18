@@ -988,9 +988,31 @@ static NSMutableSet* hostList;
 }
 
 #if !TARGET_OS_TV
+- (void)addPCAtAddress:(NSString*)address completion:(void (^)(NSString* error))completion {
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+        [self->_discMan discoverHost:address withCallback:^(TemporaryHost* host, NSString* error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (host != nil) {
+                    @synchronized(hostList) {
+                        [hostList addObject:host];
+                    }
+                    [self updateHosts];
+                }
+                // A PC we already know gets this address as another way to reach it
+                completion(host != nil || [error isEqualToString:HOST_UPDATED_MESSAGE] ? nil : error);
+            });
+        }];
+    });
+}
+
 - (void)showSettings {
     MLHapticTap();
-    [self presentViewController:[[MLSettingsNavigationController alloc] initWithRootViewController:[[SettingsViewController alloc] init]] animated:YES completion:nil];
+    SettingsViewController* settings = [[SettingsViewController alloc] init];
+    __weak typeof(self) weakSelf = self;
+    settings.addPC = ^(NSString* address, void (^completion)(NSString* error)) {
+        [weakSelf addPCAtAddress:address completion:completion];
+    };
+    [self presentViewController:[[MLSettingsNavigationController alloc] initWithRootViewController:settings] animated:YES completion:nil];
 }
 #endif
 

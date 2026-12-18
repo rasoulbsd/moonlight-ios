@@ -37,6 +37,7 @@
 		98CFB82F1CAD481B0048EF74 /* libmoonlight-common.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 98AB2E841CAD46840089BB98 /* libmoonlight-common.a */; };
 		98D5856D1C0EA79600F6CC00 /* TemporaryHost.m in Sources */ = {isa = PBXBuildFile; fileRef = 98D5856C1C0EA79600F6CC00 /* TemporaryHost.m */; };
 		98D585701C0ED0E800F6CC00 /* TemporarySettings.m in Sources */ = {isa = PBXBuildFile; fileRef = 98D5856F1C0ED0E800F6CC00 /* TemporarySettings.m */; };
+		A1E0C0DE2F0000110053554E /* SunwardTailnet.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1E0C0DE2F0000100053554E /* SunwardTailnet.xcframework */; };
 		A10000022F00000100000001 /* SDL3.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000012F00000100000001 /* SDL3.xcframework */; };
 		A10000032F00000100000001 /* SDL3.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000012F00000100000001 /* SDL3.xcframework */; };
 		A10000042F00000100000001 /* SDL3.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000012F00000100000001 /* SDL3.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -108,6 +109,8 @@
 		FB4678FF1A565DAC00377732 /* WakeOnLanManager.m in Sources */ = {isa = PBXBuildFile; fileRef = FB4678FE1A565DAC00377732 /* WakeOnLanManager.m */; };
 		FB4679011A57048000377732 /* CoreFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FB4679001A57048000377732 /* CoreFoundation.framework */; };
 		A1E0C0DE2F0000080053554E /* DisplayOptions.m in Sources */ = {isa = PBXBuildFile; fileRef = A1E0C0DE2F0000070053554E /* DisplayOptions.m */; };
+		A1E0C0DE2F0000140053554E /* Tailnet.m in Sources */ = {isa = PBXBuildFile; fileRef = A1E0C0DE2F0000130053554E /* Tailnet.m */; };
+		A1E0C0DE2F0000170053554E /* TailnetViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A1E0C0DE2F0000160053554E /* TailnetViewController.m */; };
 		A1E0C0DE2F0000050053554E /* StreamMenu.m in Sources */ = {isa = PBXBuildFile; fileRef = A1E0C0DE2F0000040053554E /* StreamMenu.m */; };
 		FB4A23B81A9D3637004D2EF2 /* LoadingFrameViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = FB4A23B71A9D3637004D2EF2 /* LoadingFrameViewController.m */; };
 		FB53E1431BE5DC4400CD6ECE /* IdManager.m in Sources */ = {isa = PBXBuildFile; fileRef = FB53E1421BE5DC4400CD6ECE /* IdManager.m */; };
@@ -244,6 +247,7 @@
 		98D5856C1C0EA79600F6CC00 /* TemporaryHost.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = TemporaryHost.m; path = Database/TemporaryHost.m; sourceTree = "<group>"; };
 		98D5856E1C0ED0E800F6CC00 /* TemporarySettings.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = TemporarySettings.h; path = Database/TemporarySettings.h; sourceTree = "<group>"; };
 		98D5856F1C0ED0E800F6CC00 /* TemporarySettings.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = TemporarySettings.m; path = Database/TemporarySettings.m; sourceTree = "<group>"; };
+		A1E0C0DE2F0000100053554E /* SunwardTailnet.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = SunwardTailnet.xcframework; path = libs/SunwardTailnet.xcframework; sourceTree = "<group>"; };
 		A10000012F00000100000001 /* SDL3.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = SDL3.xcframework; path = libs/SDL3.xcframework; sourceTree = "<group>"; };
 		D4746EEA1CBC740C006FB401 /* Moonlight-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "Moonlight-Bridging-Header.h"; path = "Input/Moonlight-Bridging-Header.h"; sourceTree = "<group>"; };
 		DC1F5A05206436B10037755F /* ConnectionHelper.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ConnectionHelper.h; sourceTree = "<group>"; };
@@ -285,6 +289,10 @@
 		FB4678FD1A565DAC00377732 /* WakeOnLanManager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WakeOnLanManager.h; sourceTree = "<group>"; };
 		FB4678FE1A565DAC00377732 /* WakeOnLanManager.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = WakeOnLanManager.m; sourceTree = "<group>"; };
 		FB4679001A57048000377732 /* CoreFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreFoundation.framework; path = System/Library/Frameworks/CoreFoundation.framework; sourceTree = SDKROOT; };
+		A1E0C0DE2F0000120053554E /* Tailnet.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Tailnet.h; sourceTree = "<group>"; };
+		A1E0C0DE2F0000130053554E /* Tailnet.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = Tailnet.m; sourceTree = "<group>"; };
+		A1E0C0DE2F0000150053554E /* TailnetViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = TailnetViewController.h; sourceTree = "<group>"; };
+		A1E0C0DE2F0000160053554E /* TailnetViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = TailnetViewController.m; sourceTree = "<group>"; };
 		A1E0C0DE2F0000030053554E /* StreamMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = StreamMenu.h; sourceTree = "<group>"; };
 		A1E0C0DE2F0000040053554E /* StreamMenu.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = StreamMenu.m; sourceTree = "<group>"; };
 		FB4A23B61A9D3637004D2EF2 /* LoadingFrameViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = LoadingFrameViewController.h; sourceTree = "<group>"; };
@@ -384,6 +392,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1E0C0DE2F0000110053554E /* SunwardTailnet.xcframework in Frameworks */,
 				9890CF6B203B7EE1006C4B06 /* libxml2.tbd in Frameworks */,
 				A10000222F00000100000001 /* libexpat.a in Frameworks */,
 				98CFB82F1CAD481B0048EF74 /* libmoonlight-common.a in Frameworks */,
@@ -458,6 +467,7 @@
 				98B9CE6C27B2144B00B473C4 /* AVKit.framework */,
 				98181BEC2791281100E43572 /* CoreMotion.framework */,
 				A10000012F00000100000001 /* SDL3.xcframework */,
+				A1E0C0DE2F0000100053554E /* SunwardTailnet.xcframework */,
 				9865DC3B2132922E0005B9B9 /* GameController.framework */,
 				FB1A67E921324DF300507771 /* libxml2.tbd */,
 				FB1A67E421324A1F00507771 /* CoreData.framework */,
@@ -612,6 +622,8 @@
 				FBD3494F19FF2174002D2A60 /* SettingsViewController.m */,
 				FB4A23B61A9D3637004D2EF2 /* LoadingFrameViewController.h */,
 				A1E0C0DE2F0000030053554E /* StreamMenu.h */,
+				A1E0C0DE2F0000150053554E /* TailnetViewController.h */,
+				A1E0C0DE2F0000160053554E /* TailnetViewController.m */,
 				A1E0C0DE2F0000040053554E /* StreamMenu.m */,
 				FB4A23B71A9D3637004D2EF2 /* LoadingFrameViewController.m */,
 			);
@@ -694,6 +706,8 @@
 			isa = PBXGroup;
 			children = (
 				FB89460F19F646E200339C8A /* HttpManager.h */,
+				A1E0C0DE2F0000120053554E /* Tailnet.h */,
+				A1E0C0DE2F0000130053554E /* Tailnet.m */,
 				FB89461019F646E200339C8A /* HttpManager.m */,
 				FB9AFD351A7E02DB00872C98 /* HttpRequest.h */,
 				FB9AFD361A7E02DB00872C98 /* HttpRequest.m */,
@@ -996,6 +1010,8 @@
 				FBD349621A0089F6002D2A60 /* DataManager.m in Sources */,
 				FB4A23B81A9D3637004D2EF2 /* LoadingFrameViewController.m in Sources */,
 				A1E0C0DE2F0000050053554E /* StreamMenu.m in Sources */,
+				A1E0C0DE2F0000170053554E /* TailnetViewController.m in Sources */,
+				A1E0C0DE2F0000140053554E /* Tailnet.m in Sources */,
 				A1E0C0DE2F0000080053554E /* DisplayOptions.m in Sources */,
 				FB9AFD3A1A7E05CE00872C98 /* ServerInfoResponse.m in Sources */,
 				FB89463119F646E200339C8A /* StreamManager.m in Sources */,

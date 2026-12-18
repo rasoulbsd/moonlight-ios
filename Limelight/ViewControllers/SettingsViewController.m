@@ -16,6 +16,7 @@
 #import "DataManager.h"
 #import "Utils.h"
 #import "DisplayOptions.h"
+#import "Tailnet.h"
 
 #import <VideoToolbox/VideoToolbox.h>
 #import <AVFoundation/AVFoundation.h>
@@ -636,6 +637,7 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(done)];
     [self makePreview];
     [self refresh];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh) name:MLTailnetChangedNotification object:nil];
 }
 
 // The first moment our window is known, which the picture's size depends on, and
@@ -901,6 +903,9 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
     }
     
     [sections insertObject:controlSection atIndex:2];
+    [sections insertObject:[self sectionWithTitle:@"Connection" footer:nil rows:@[
+        [self pageWithTitle:@"Tailscale" symbol:@"network" color:0x2563EB value:[self tailscaleStatus] tapped:^{ [weakSelf showTailscale]; }],
+    ]] atIndex:2];
     NSDictionary* info = [NSBundle mainBundle].infoDictionary;
     [sections addObject:
         [self sectionWithTitle:@"About" footer:[NSString stringWithFormat:@"Sunward %@ (%@)", info[@"CFBundleShortVersionString"], info[@"CFBundleVersion"]] rows:@[
@@ -918,6 +923,23 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
     picker.details = details;
     picker.footer = footer;
     [self.navigationController pushViewController:picker animated:YES];
+}
+
+- (NSString*)tailscaleStatus {
+    switch (MLTailnet.state) {
+        case MLTailnetStateOff: return @"Off";
+        case MLTailnetStateConnected: return @"Connected";
+        case MLTailnetStateNeedsSignIn: return @"Sign in";
+        case MLTailnetStateNeedsApproval: return @"Needs approval";
+        case MLTailnetStateFailed: return @"Problem";
+        default: return @"Connecting…";
+    }
+}
+
+- (void)showTailscale {
+    TailnetViewController* page = [[TailnetViewController alloc] init];
+    page.addPC = _addPC;
+    [self.navigationController pushViewController:page animated:YES];
 }
 
 - (void)showQuickSetup {

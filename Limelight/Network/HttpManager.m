@@ -7,6 +7,9 @@
 //
 
 #import "HttpManager.h"
+#if !TARGET_OS_TV
+#import "Tailnet.h"
+#endif
 #import "HttpRequest.h"
 #import "CryptoManager.h"
 #import "IdManager.h"
@@ -83,20 +86,33 @@
         _urlSafeHostName = address;
     }
     
-    _baseHTTPURL = [NSString stringWithFormat:@"http://%@:%u", _urlSafeHostName, port];
+    _baseHTTPURL = [self baseURLWithScheme:@"http" port:port];
     
     if (httpsPort) {
-        _baseHTTPSURL = [NSString stringWithFormat:@"https://%@:%u", _urlSafeHostName, httpsPort];
+        _baseHTTPSURL = [self baseURLWithScheme:@"https" port:httpsPort];
     }
     
     return self;
+}
+
+- (NSString*) baseURLWithScheme:(NSString*)scheme port:(unsigned short)port {
+#if !TARGET_OS_TV
+    if ([MLTailnet handlesAddress:_urlSafeHostName]) {
+        // The built-in Tailscale brings this port of the PC to this device
+        unsigned short localPort = [MLTailnet localPortForAddress:_urlSafeHostName port:port];
+        if (localPort != 0) {
+            return [NSString stringWithFormat:@"%@://127.0.0.1:%u", scheme, localPort];
+        }
+    }
+#endif
+    return [NSString stringWithFormat:@"%@://%@:%u", scheme, _urlSafeHostName, port];
 }
 
 - (BOOL) ensureHttpsUrlPopulated:(bool)fastFail {
     if (!_baseHTTPSURL) {
         // Use the caller's provided port if one was specified
         if (_host && _host.httpsPort != 0) {
-            _baseHTTPSURL = [NSString stringWithFormat:@"https://%@:%u", _urlSafeHostName, _host.httpsPort];
+            _baseHTTPSURL = [self baseURLWithScheme:@"https" port:_host.httpsPort];
         }
         else {
             // Query the host to retrieve the HTTPS port
@@ -113,7 +129,7 @@
                 _host.httpsPort = dummyHost.httpsPort;
             }
             
-            _baseHTTPSURL = [NSString stringWithFormat:@"https://%@:%u", _urlSafeHostName, dummyHost.httpsPort];
+            _baseHTTPSURL = [self baseURLWithScheme:@"https" port:dummyHost.httpsPort];
         }
     }
     

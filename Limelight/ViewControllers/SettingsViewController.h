@@ -8,9 +8,13 @@
 
 #import <UIKit/UIKit.h>
 #import "AppDelegate.h"
+#import "TailnetViewController.h"
 
 // Present inside an MLSettingsNavigationController. Changes are saved as they're made.
 @interface SettingsViewController : UITableViewController
+
+// Lets the Tailscale page add PCs to the main screen
+@property (nonatomic, copy) MLAddPCHandler addPC;
 
 // For a running stream: changed is called after each change, to apply what can be
 // applied right away. The page offers to reconnect for the rest.

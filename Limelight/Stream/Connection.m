@@ -7,6 +7,9 @@
 //
 
 #import "Connection.h"
+#if !TARGET_OS_TV
+#import "Tailnet.h"
+#endif
 #import "Utils.h"
 
 #import <VideoToolbox/VideoToolbox.h>
@@ -405,6 +408,15 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
     }
     
     NSString *rawAddress = [Utils addressPortStringToAddress:config.host];
+    BOOL throughTailnet = NO;
+#if !TARGET_OS_TV
+    if ([MLTailnet handlesAddress:rawAddress] &&
+        [MLTailnet openStreamToAddress:rawAddress httpPort:[Utils addressPortStringToPort:config.host]]) {
+        // The built-in Tailscale brings the PC's ports to this device
+        rawAddress = @"127.0.0.1";
+        throughTailnet = YES;
+    }
+#endif
     strncpy(_hostString,
             [rawAddress cStringUsingEncoding:NSUTF8StringEncoding],
             sizeof(_hostString) - 1);
@@ -449,8 +461,9 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
     // need to check for that here.
     _streamConfig.encryptionFlags = ENCFLG_ALL;
     
-    if ([Utils isActiveNetworkVPN]) {
-        // Force remote streaming mode when a VPN is connected
+    if (throughTailnet || [Utils isActiveNetworkVPN]) {
+        // Force remote streaming mode when a VPN is connected. Its packets have less
+        // room than the local network's.
         _streamConfig.streamingRemotely = STREAM_CFG_REMOTE;
         _streamConfig.packetSize = 1024;
     }

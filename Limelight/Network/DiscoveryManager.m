@@ -10,6 +10,9 @@
 #import "CryptoManager.h"
 #import "HttpManager.h"
 #import "Utils.h"
+#if !TARGET_OS_TV
+#import "Tailnet.h"
+#endif
 #import "DataManager.h"
 #import "DiscoveryWorker.h"
 #import "ServerInfoResponse.h"
@@ -179,7 +182,12 @@
             else if ([DiscoveryManager isAddressLAN:inet_addr([hostAddress UTF8String])]) {
                 // Don't send a STUN request if we're connected to a VPN. We'll likely get the VPN
                 // gateway's external address rather than the external address of the LAN.
-                if (![Utils isActiveNetworkVPN]) {
+#if TARGET_OS_TV
+                BOOL overTailnet = NO;
+#else
+                BOOL overTailnet = [MLTailnet handlesAddress:hostAddress];
+#endif
+                if (![Utils isActiveNetworkVPN] && !overTailnet) {
                     // This host was discovered over a permissible LAN address, so we can update our
                     // external address for this host.
                     struct in_addr wanAddr;
@@ -194,7 +202,7 @@
         }
         
         if (![self addHostToDiscovery:host]) {
-            callback(nil, @"Host information updated");
+            callback(nil, HOST_UPDATED_MESSAGE);
         } else {
             callback(host, nil);
         }

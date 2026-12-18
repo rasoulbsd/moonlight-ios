@@ -9,6 +9,9 @@ Sunward is a client for iPhone and iPad that connects to a [Sunshine](https://gi
 - iPad with Magic Keyboard: the mouse and keyboard stay locked into the stream
   - Ctrl+Option+Shift+Z releases them to the iPad and captures them again
   - Ctrl+Option+Shift+Q ends the stream
+- Built-in Tailscale: reach your PC from anywhere without the Tailscale app (Settings → Tailscale)
+- A round menu during the stream for the keyboard, Windows shortcuts and stream settings
+- Pictures in the shape and resolution of your screen
 - Mac shortcuts sent as their Windows equivalents: Cmd as Ctrl, Cmd+Tab as Alt+Tab, Cmd+Space as Windows search, Cmd+Q as Alt+F4, and more
 
 ## Install
@@ -24,6 +27,7 @@ Every push to the `redesign` branch builds the app:
 - Clone with submodules: `git clone --recursive <this repository>`
   - If you already cloned without `--recursive`, run `git submodule update --init --recursive`
 - Run `python3 setup-deps.py` to download prebuilt dependencies (again after each pull)
+- Install [Go](https://go.dev/dl/) and run `./tailnet/build.sh` to build the Tailscale library (again when the `tailnet` folder changes)
 - Open `Moonlight.xcodeproj` and select the `Moonlight` target. The project and target keep their original names so changes from the original project can still be merged.
 - For a real device, open Signing & Capabilities, choose your team and set a bundle identifier of your own
 
@@ -41,4 +45,7 @@ Third-party components, each under its own license:
 - [ENet](http://enet.bespin.org): MIT
 - [nanors](https://github.com/sleepybishop/nanors): MIT
 - Roboto font: Apache License 2.0
+- [Tailscale](https://github.com/tailscale/tailscale) (tsnet): BSD 3-Clause. Tailscale is a trademark of Tailscale Inc., which is not involved in this project.
+- [gVisor](https://github.com/google/gvisor): Apache License 2.0
+- [WireGuard for Go](https://git.zx2c4.com/wireguard-go): MIT
 - Prebuilt libraries from [moonlight-mobile-deps](https://github.com/moonlight-stream/moonlight-mobile-deps): FFmpeg, SDL3, Opus and Expat

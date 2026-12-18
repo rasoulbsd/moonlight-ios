@@ -8,6 +8,9 @@
 
 #import "AppDelegate.h"
 #import "KeyboardSupport.h"
+#if !TARGET_OS_TV
+#import "Tailnet.h"
+#endif
 
 #include "Limelight.h"
 
@@ -36,6 +39,9 @@ static void liLogMessage(const char* format, ...)
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     LiSetLoggingCallback(liLogMessage);
     // Home screen shortcuts are delivered to SceneDelegate under the UIScene lifecycle
+#if !TARGET_OS_TV
+    [MLTailnet start];
+#endif
     return YES;
 }
 
@@ -261,6 +267,12 @@ static void liLogMessage(const char* format, ...)
     AppDelegate* appDelegate = (AppDelegate*)[UIApplication sharedApplication].delegate;
     appDelegate.pcUuidToLoad = (NSString*)[shortcutItem.userInfo objectForKey:@"UUID"];
     appDelegate.shortcutCompletionHandler = completionHandler;
+}
+#endif
+
+#if !TARGET_OS_TV
+- (void)sceneWillEnterForeground:(UIScene *)scene {
+    [MLTailnet returnedFromBackground];
 }
 #endif
 

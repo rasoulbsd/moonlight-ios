@@ -15,6 +15,9 @@
 
 @end
 
+// What discoverHost reports for a PC that's already in the list
+#define HOST_UPDATED_MESSAGE @"Host information updated"
+
 @interface DiscoveryManager : NSObject <MDNSCallback>
 
 - (id) initWithHosts:(NSArray*)hosts andCallback:(id<DiscoveryCallback>) callback;

@@ -63,6 +63,15 @@ jobs:
       - name: Download dependencies
         run: python3 setup-deps.py
 
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: tailnet/go.mod
+          cache-dependency-path: tailnet/go.sum
+
+      - name: Build Tailscale library
+        run: ./tailnet/build.sh
+
       - name: Download iOS platform
         continue-on-error: true
         run: xcodebuild -downloadPlatform iOS
