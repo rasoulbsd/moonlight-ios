@@ -7,6 +7,7 @@
 //
 
 #import "AppDelegate.h"
+#import "KeyboardSupport.h"
 
 #include "Limelight.h"
 
@@ -37,6 +38,20 @@ static void liLogMessage(const char* format, ...)
     // Home screen shortcuts are delivered to SceneDelegate under the UIScene lifecycle
     return YES;
 }
+
+#if !TARGET_OS_TV
+- (void)buildMenuWithBuilder:(id<UIMenuBuilder>)builder {
+    [super buildMenuWithBuilder:builder];
+    if (builder.system != [UIMenuSystem mainSystem] || ![KeyboardSupport streamOwnsKeyboard]) {
+        return;
+    }
+    // iPadOS gives every app menus with shortcuts (Cmd+W, Cmd+M, Cmd+H, Cmd+, ...) and
+    // shows them when Cmd is held. During a stream those keys belong to the host.
+    for (UIMenuIdentifier menu in @[UIMenuApplication, UIMenuFile, UIMenuEdit, UIMenuFormat, UIMenuView, UIMenuWindow, UIMenuHelp]) {
+        [builder removeMenuForIdentifier:menu];
+    }
+}
+#endif
 
 - (void)applicationWillResignActive:(UIApplication *)application
 {

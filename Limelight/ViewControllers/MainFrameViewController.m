@@ -55,6 +55,7 @@
     NSCache* _boxArtCache;
     bool _background;
     BOOL _largeAppTiles;
+    CGFloat _lastTopInset;
 #if !TARGET_OS_TV
     UIView* _backgroundView;
     CAGradientLayer* _backgroundGradient;
@@ -175,7 +176,14 @@ static NSMutableSet* hostList;
     // and its top adjustedContentInset places content y=0 right below the bar.
     UIEdgeInsets safeAreaInsets = self.view.safeAreaInsets;
     CGFloat height = MAX(0, self.view.bounds.size.height - safeAreaInsets.top - safeAreaInsets.bottom);
+#if TARGET_OS_TV
     return CGRectMake(0, 0, self.view.bounds.size.width, height);
+#else
+    // Our view is the collection view, so its bounds move when it scrolls. Follow
+    // them to stay right below the bar, even if the offset is off (like after the
+    // bar was hidden during a stream) instead of sliding under it.
+    return CGRectMake(0, self.view.bounds.origin.y + safeAreaInsets.top, self.view.bounds.size.width, height);
+#endif
 }
 
 - (void)updateTitle {
@@ -1025,9 +1033,25 @@ static NSMutableSet* hostList;
 
     CGRect hostFrame = [self hostScrollViewFrame];
     if (hostScrollView != nil && !CGRectEqualToRect(hostScrollView.frame, hostFrame)) {
+        BOOL sizeChanged = !CGSizeEqualToSize(hostScrollView.frame.size, hostFrame.size);
         hostScrollView.frame = hostFrame;
-        [self updateHosts];
+        if (sizeChanged) {
+            [self updateHosts];
+        }
     }
+
+#if !TARGET_OS_TV
+    // When the navigation bar appears or changes height, keep the app grid's top
+    // row below it unless the user has scrolled down
+    CGFloat topInset = self.collectionView.adjustedContentInset.top;
+    if (topInset != _lastTopInset) {
+        BOOL wasAtTop = self.collectionView.contentOffset.y <= -_lastTopInset + 1;
+        _lastTopInset = topInset;
+        if (wasAtTop && !self.collectionView.isTracking && !self.collectionView.isDecelerating) {
+            self.collectionView.contentOffset = CGPointMake(self.collectionView.contentOffset.x, -topInset);
+        }
+    }
+#endif
 
 #if !TARGET_OS_TV
     // The app tiles are scaled when their cells are configured, so reload them

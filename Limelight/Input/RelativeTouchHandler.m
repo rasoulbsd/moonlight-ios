@@ -186,6 +186,16 @@ static NSString* const kScrollSpeedKey = @"ml.trackpad.scrollSpeed";
     }
 }
 
++ (void)sendAppZoom:(BOOL)zoomIn {
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+        LiSendKeyboardEvent(0x8000 | VK_LCONTROL_KEY, KEY_ACTION_DOWN, MODIFIER_CTRL);
+        usleep(10 * 1000);
+        LiSendHighResScrollEvent(zoomIn ? 120 : -120);
+        usleep(10 * 1000);
+        LiSendKeyboardEvent(0x8000 | VK_LCONTROL_KEY, KEY_ACTION_UP, 0);
+    });
+}
+
 + (MLTrackpadPinchMode)pinchMode {
     id value = [[self defaults] objectForKey:kPinchModeKey];
     NSInteger mode = value != nil ? [value integerValue] : MLTrackpadPinchZoomStream;
@@ -234,7 +244,8 @@ static NSString* const kScrollSpeedKey = @"ml.trackpad.scrollSpeed";
     }
     for (NSString* key in @[kPinchModeKey, kNaturalScrollingKey, kInertialScrollingKey, kHorizontalScrollingKey,
                             kTapToDragKey, kThreeFingerDragKey, kPointerAccelerationKey, kGestureHapticsKey,
-                            kPointerSpeedKey, kScrollSpeedKey, @"ml.keyboard.macShortcuts"]) {
+                            kPointerSpeedKey, kScrollSpeedKey, @"ml.keyboard.macShortcuts",
+                            @"ml.stream.menuButton", @"ml.stream.menuEdge", @"ml.stream.menuOffset", @"ml.stream.lockReminder"]) {
         [defaults removeObjectForKey:key];
     }
 }
@@ -420,13 +431,7 @@ static short clampShort(CGFloat value) {
 }
 
 - (void)sendAppZoom:(BOOL)zoomIn {
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
-        LiSendKeyboardEvent(0x8000 | VK_LCONTROL_KEY, KEY_ACTION_DOWN, MODIFIER_CTRL);
-        usleep(10 * 1000);
-        LiSendHighResScrollEvent(zoomIn ? 120 : -120);
-        usleep(10 * 1000);
-        LiSendKeyboardEvent(0x8000 | VK_LCONTROL_KEY, KEY_ACTION_UP, 0);
-    });
+    [MLTrackpadSettings sendAppZoom:zoomIn];
 }
 
 - (void)setZoomScale:(CGFloat)scale translation:(CGPoint)translation animated:(BOOL)animated {

@@ -30,6 +30,7 @@ typedef struct {
 } MLCombo;
 
 static BOOL sCaptured = YES;
+static BOOL sStreaming = NO;
 
 // What the held Cmd key is on the host: 0, Ctrl, or Alt while the Cmd+Tab switcher is open
 static short sCmdHostKey = 0;
@@ -163,12 +164,36 @@ static void MLReleaseCmd(void) {
     }
     [self releaseAllKeys];
     sCaptured = captured;
+    [self updateMenus];
     [[NSNotificationCenter defaultCenter] postNotificationName:MLInputCaptureChangedNotification object:nil];
+}
+
++ (void)updateMenus {
+#if !TARGET_OS_TV
+    // The app's menus hold shortcuts like Cmd+W that must reach the host instead
+    [[UIMenuSystem mainSystem] setNeedsRebuild];
+#endif
+}
+
++ (BOOL)streamOwnsKeyboard {
+    return sStreaming && sCaptured;
+}
+
++ (void)streamEnded {
+    sStreaming = NO;
+    [self updateMenus];
+}
+
++ (void)tapKey:(short)vk ctrl:(BOOL)ctrl alt:(BOOL)alt shift:(BOOL)shift win:(BOOL)win {
+    MLEnsureState();
+    MLTapCombo((MLCombo){ vk, .ctrl = ctrl, .alt = alt, .shift = shift, .win = win });
 }
 
 + (void)resetForNewStream {
     MLEnsureState();
     sCaptured = YES;
+    sStreaming = YES;
+    [self updateMenus];
     sCmdHostKey = 0;
     sShiftVK = sAltVK = sCtrlVK = 0;
     [sHostDown removeAllObjects];

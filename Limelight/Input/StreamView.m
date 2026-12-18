@@ -111,6 +111,14 @@
     continuousMouseWheelRecognizer.allowedTouchTypes = @[@(UITouchTypeIndirectPointer)];
     [self addGestureRecognizer:continuousMouseWheelRecognizer];
     
+    if (!settings.absoluteTouchMode) {
+        // Pinches on a hardware trackpad zoom the app on the host, like on a laptop.
+        // (The touchscreen mode's scroll view already zooms the stream with them.)
+        UIPinchGestureRecognizer *trackpadPinchRecognizer = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(trackpadPinched:)];
+        trackpadPinchRecognizer.allowedTouchTypes = @[@(UITouchTypeIndirectPointer)];
+        [self addGestureRecognizer:trackpadPinchRecognizer];
+    }
+    
     UIHoverGestureRecognizer *stylusHoverRecognizer = [[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(sendStylusHoverEvent:)];
     stylusHoverRecognizer.allowedTouchTypes = @[@(UITouchTypePencil)];
     [self addGestureRecognizer:stylusHoverRecognizer];
@@ -748,6 +756,18 @@
 - (UIPointerStyle *)pointerInteraction:(UIPointerInteraction *)interaction styleForRegion:(UIPointerRegion *)region {
     // Always hide the mouse cursor over our stream view
     return [UIPointerStyle hiddenPointerStyle];
+}
+
+- (void)trackpadPinched:(UIPinchGestureRecognizer *)gesture {
+    if (![KeyboardSupport inputCaptured] || MLTrackpadSettings.pinchMode == MLTrackpadPinchOff) {
+        return;
+    }
+    // One zoom step for each 12% of pinch
+    if (gesture.state == UIGestureRecognizerStateChanged &&
+        (gesture.scale > 1.12 || gesture.scale < 1.0 / 1.12)) {
+        [MLTrackpadSettings sendAppZoom:gesture.scale > 1.0];
+        gesture.scale = 1.0;
+    }
 }
 
 - (void)mouseWheelMovedContinuous:(UIPanGestureRecognizer *)gesture {

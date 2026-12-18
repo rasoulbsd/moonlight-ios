@@ -11,6 +11,7 @@
 #import <objc/runtime.h>
 #import "RelativeTouchHandler.h"
 #import "KeyboardSupport.h"
+#import "StreamMenu.h"
 #import "TemporarySettings.h"
 #import "DataManager.h"
 #import "Utils.h"
@@ -85,6 +86,87 @@ typedef void (^MLChoiceHandler)(NSInteger choice);
 
 @end
 
+// Explains Guided Access, the only thing that stops iPadOS from acting on its own
+// shortcuts and trackpad swipes during a stream
+@interface MLLockGuideViewController : UITableViewController
+@end
+
+@implementation MLLockGuideViewController {
+    NSArray<NSDictionary*>* _sections;
+}
+
+- (instancetype)init {
+    self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    self.title = @"Full iPad Lock";
+    _sections = @[
+        @{ @"title": @"Set up once",
+           @"rows": @[ @"Open the iPad's Settings, then Accessibility, then Guided Access.",
+                       @"Turn on Guided Access and set a passcode. You can also turn on Face ID or Touch ID there." ],
+           @"footer": @"iPadOS acts on shortcuts like Cmd+Space and on three-finger trackpad swipes before any app sees them. Guided Access turns them off, so the keys go to your PC." },
+        @{ @"title": @"Lock",
+           @"rows": @[ @"Start a stream and triple-click the top button (or the Home button).",
+                       @"The first time, keep Touch and Keyboards on under Options, then tap Start." ] },
+        @{ @"title": @"Unlock",
+           @"rows": @[ @"Triple-click the same button and enter the passcode." ],
+           @"footer": @"Ctrl+Option+Shift+Z frees the pointer but leaves the iPad locked. Only the triple-click ends the lock, because Apple doesn't let apps do it." },
+        @{ @"title": @"Lock automatically",
+           @"rows": @[ @"In the Shortcuts app, open Automation and add a new one.",
+                       @"Choose App, pick Sunward, then Is Opened and Run Immediately.",
+                       @"Search for the Guided Access action and choose to start it." ],
+           @"footer": @"Opening Sunward then locks the iPad by itself." },
+    ];
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.tableView.backgroundColor = MLBackgroundColor();
+    self.tableView.tintColor = MLTintColor();
+    self.tableView.allowsSelection = NO;
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return _sections.count;
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return [_sections[section][@"rows"] count];
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return _sections[section][@"title"];
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return _sections[section][@"footer"];
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:@"step"];
+    if (cell == nil) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"step"];
+    }
+    UIListContentConfiguration* content = [cell defaultContentConfiguration];
+    content.text = _sections[indexPath.section][@"rows"][indexPath.row];
+    content.textProperties.color = MLTextColor();
+    content.image = [UIImage systemImageNamed:[NSString stringWithFormat:@"%ld.circle.fill", (long)indexPath.row + 1]];
+    content.imageProperties.tintColor = MLTintColor();
+    cell.contentConfiguration = content;
+    cell.backgroundColor = MLCardColor();
+    return cell;
+}
+
+@end
+
+// Rows of the Keyboard & Stream section (also the tags of their switches)
+typedef NS_ENUM(NSInteger, MLKeyboardRow) {
+    MLKeyboardRowMacShortcuts = 100,
+    MLKeyboardRowMenuButton,
+    // iPad only
+    MLKeyboardRowLock,
+    MLKeyboardRowLockReminder,
+};
+
 typedef NS_ENUM(NSInteger, MLTrackpadSection) {
     MLTrackpadSectionPointer = 0,
     MLTrackpadSectionPinch,
@@ -156,7 +238,7 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
     switch (section) {
         case MLTrackpadSectionPointer: return MLPointerRowCount;
         case MLTrackpadSectionPinch: return 1;
-        case MLTrackpadSectionKeyboard: return 1;
+        case MLTrackpadSectionKeyboard: return [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad ? 4 : 2;
         case MLTrackpadSectionReset: return 1;
         default: return [self gesturesForSection:section].count;
     }
@@ -169,7 +251,7 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
         case MLTrackpadSectionTaps: return @"Taps";
         case MLTrackpadSectionThreeFinger: return @"Three-Finger Swipes";
         case MLTrackpadSectionFourFinger: return @"Four-Finger Swipes";
-        case MLTrackpadSectionKeyboard: return @"Keyboard";
+        case MLTrackpadSectionKeyboard: return @"Keyboard & Stream";
         default: return nil;
     }
 }
@@ -185,7 +267,7 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
         case MLTrackpadSectionFourFinger:
             return @"Desktop and window shortcuts are sent as Windows keyboard shortcuts.";
         case MLTrackpadSectionKeyboard:
-            return @"Cmd works as Ctrl. Cmd+Tab is Alt+Tab, Cmd+Space is Windows search, Cmd+Q is Alt+F4, Cmd+← and → go to the line start and end, Option+← and → move by word, Cmd+Shift+4 is Snipping Tool, Ctrl+← and → switch desktops.\n\nDuring a stream the mouse and keyboard stay in the stream. Ctrl+Option+Shift+Z releases them to the iPad and captures them again, Ctrl+Option+Shift+Q ends the stream.";
+            return @"Cmd works as Ctrl. Cmd+Tab is Alt+Tab, Cmd+Space is Windows search, Cmd+Q is Alt+F4, Cmd+← and → go to the line start and end, Option+← and → move by word, Cmd+Shift+4 is Snipping Tool, Ctrl+← and → switch desktops.\n\nDuring a stream the mouse and keyboard stay in the stream. Ctrl+Option+Shift+Z releases them and captures them again, Ctrl+Option+Shift+Q ends the stream.";
         default:
             return nil;
     }
@@ -316,7 +398,16 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
                                       value:[MLTrackpadSettings nameForPinchMode:MLTrackpadSettings.pinchMode]
                                      symbol:@"arrow.up.left.and.arrow.down.right"];
         case MLTrackpadSectionKeyboard:
-            return [self switchCellWithTitle:@"Mac shortcuts as Windows shortcuts" symbol:@"command" on:KeyboardSupport.macShortcuts tag:100];
+            switch (MLKeyboardRowMacShortcuts + indexPath.row) {
+                case MLKeyboardRowMacShortcuts:
+                    return [self switchCellWithTitle:@"Mac shortcuts as Windows shortcuts" symbol:@"command" on:KeyboardSupport.macShortcuts tag:MLKeyboardRowMacShortcuts];
+                case MLKeyboardRowMenuButton:
+                    return [self switchCellWithTitle:@"Round menu button during a stream" symbol:@"slider.horizontal.3" on:MLStreamMenu.showsButton tag:MLKeyboardRowMenuButton];
+                case MLKeyboardRowLock:
+                    return [self valueCellWithTitle:@"Full iPad lock" value:UIAccessibilityIsGuidedAccessEnabled() ? @"On" : @"How to" symbol:@"lock"];
+                default:
+                    return [self switchCellWithTitle:@"Remind me to lock the iPad" symbol:@"bell" on:MLStreamMenu.remindsToLock tag:MLKeyboardRowLockReminder];
+            }
         case MLTrackpadSectionReset: {
             UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:@"reset"];
             if (cell == nil) {
@@ -361,7 +452,9 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
             [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:MLTrackpadSectionThreeFinger] withRowAnimation:UITableViewRowAnimationFade];
             break;
         case MLPointerRowHaptics: MLTrackpadSettings.gestureHaptics = sender.on; break;
-        case 100: KeyboardSupport.macShortcuts = sender.on; break;
+        case MLKeyboardRowMacShortcuts: KeyboardSupport.macShortcuts = sender.on; break;
+        case MLKeyboardRowMenuButton: MLStreamMenu.showsButton = sender.on; break;
+        case MLKeyboardRowLockReminder: MLStreamMenu.remindsToLock = sender.on; break;
         default: break;
     }
 }
@@ -407,7 +500,12 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
         }]];
         [self presentViewController:alert animated:YES completion:nil];
     }
-    else if (indexPath.section != MLTrackpadSectionPointer && indexPath.section != MLTrackpadSectionKeyboard) {
+    else if (indexPath.section == MLTrackpadSectionKeyboard) {
+        if (MLKeyboardRowMacShortcuts + indexPath.row == MLKeyboardRowLock) {
+            [self.navigationController pushViewController:[[MLLockGuideViewController alloc] init] animated:YES];
+        }
+    }
+    else if (indexPath.section != MLTrackpadSectionPointer) {
         MLTrackpadGesture gesture = (MLTrackpadGesture)[[self gesturesForSection:indexPath.section][indexPath.row] integerValue];
         NSMutableArray* options = [NSMutableArray array];
         for (NSInteger action = 0; action < MLTrackpadActionCount; action++) {

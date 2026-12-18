@@ -27,6 +27,11 @@ struct KeyEvent {
 + (void)setInputCaptured:(BOOL)captured;
 // Fresh state for a new stream: captured, nothing held
 + (void)resetForNewStream;
++ (void)streamEnded;
+// Whether a stream is running and has the keyboard
++ (BOOL)streamOwnsKeyboard;
+// Tap a key (Win32 VK code) with modifiers on the host
++ (void)tapKey:(short)vk ctrl:(BOOL)ctrl alt:(BOOL)alt shift:(BOOL)shift win:(BOOL)win;
 // Release every key and mouse button this app holds down on the host
 + (void)releaseAllKeys;
 

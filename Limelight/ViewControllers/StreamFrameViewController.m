@@ -13,6 +13,7 @@
 #import "ControllerSupport.h"
 #import "DataManager.h"
 #import "KeyboardSupport.h"
+#import "StreamMenu.h"
 #import "../Utility/MLTheme.h"
 
 #include <sys/socket.h>
@@ -60,6 +61,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 #if !TARGET_OS_TV
     UIScreenEdgePanGestureRecognizer *_exitSwipeRecognizer;
     UIView *_inputHintView;
+    MLStreamMenu *_streamMenu;
 #endif
 }
 
@@ -200,6 +202,13 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
                                              selector: @selector(inputQuitRequested:)
                                                  name: MLInputQuitRequestedNotification
                                                object: nil];
+    
+#if !TARGET_OS_TV
+    [[NSNotificationCenter defaultCenter] addObserver: self
+                                             selector: @selector(guidedAccessChanged:)
+                                                 name: UIAccessibilityGuidedAccessStatusDidChangeNotification
+                                               object: nil];
+#endif
 
 #if 0
     // FIXME: This doesn't work reliably on iPad for some reason. Showing and hiding the keyboard
@@ -284,6 +293,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     // Only cleanup when we're being destroyed
     if (parent == nil) {
         [_controllerSupport cleanup];
+        [KeyboardSupport streamEnded];
         [UIApplication sharedApplication].idleTimerDisabled = NO;
         [_streamMan stopStream];
         if (_inactivityTimer != nil) {
@@ -461,10 +471,18 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         [self->_controllerSupport connectionEstablished];
         
 #if !TARGET_OS_TV
-        if (GCKeyboard.coalescedKeyboard != nil || [GCMouse mice].count > 0) {
+        if ([self hasHardwareInput]) {
             [self showInputHint:@"⌃⌥⇧Z releases the mouse and keyboard · ⌃⌥⇧Q ends the stream"
                          symbol:@"keyboard"];
+            
+            __weak typeof(self) weakSelf = self;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (MLStreamMenu.remindsToLock && [KeyboardSupport streamOwnsKeyboard]) {
+                    [weakSelf showLockHint];
+                }
+            });
         }
+        [self addStreamMenu];
 #endif
         
         if (self->_settings.statsOverlay) {
@@ -764,8 +782,115 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 }
 
 #if !TARGET_OS_TV
-// A small pill at the top of the stream that fades away by itself
+- (BOOL)hasHardwareInput {
+    return GCKeyboard.coalescedKeyboard != nil || [GCMouse mice].count > 0;
+}
+
+// iPadOS acts on shortcuts like Cmd+Space and on trackpad swipes before any app
+// sees them. Only Guided Access, which the user has to start, turns them off.
+- (BOOL)canLockDevice {
+    return [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad && !UIAccessibilityIsGuidedAccessEnabled();
+}
+
+- (void)showLockHint {
+    if ([self canLockDevice]) {
+        [self showInputHint:@"iPad not locked · Triple-click the top button to lock it to this stream"
+                     symbol:@"lock.open.fill" duration:6];
+    }
+}
+
+- (void)guidedAccessChanged:(NSNotification *)notification {
+    if (UIAccessibilityIsGuidedAccessEnabled()) {
+        [self showInputHint:@"iPad locked to this stream · Triple-click the top button to unlock" symbol:@"lock.fill"];
+    }
+    else {
+        [self showInputHint:@"iPad unlocked" symbol:@"lock.open.fill"];
+    }
+}
+
+- (void)addStreamMenu {
+    if (_streamMenu != nil || !MLStreamMenu.showsButton) {
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    _streamMenu = [[MLStreamMenu alloc] initWithItems:^NSArray<MLStreamMenuItem *> *{
+        return [weakSelf streamMenuItems] ?: @[];
+    }];
+    _streamMenu.frame = self.view.bounds;
+    _streamMenu.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:_streamMenu];
+    
+    // Dragging the button away from the left edge must not end the stream
+    [_exitSwipeRecognizer requireGestureRecognizerToFail:_streamMenu.dragRecognizer];
+}
+
+- (NSArray<MLStreamMenuItem *> *)streamMenuItems {
+    __weak typeof(self) weakSelf = self;
+    NSMutableArray<MLStreamMenuItem *>* items = [NSMutableArray array];
+    
+    [items addObject:[MLStreamMenuItem itemWithTitle:@"Keyboard" symbol:@"keyboard" handler:^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (strongSelf != nil) {
+            [strongSelf->_streamView toggleKeyboard];
+        }
+    }]];
+    if ([self hasHardwareInput]) {
+        BOOL captured = [KeyboardSupport inputCaptured];
+        [items addObject:[MLStreamMenuItem itemWithTitle:captured ? @"Free mouse" : @"Capture" symbol:captured ? @"cursorarrow.rays" : @"cursorarrow.square" handler:^{
+            [KeyboardSupport setInputCaptured:!captured];
+        }]];
+    }
+    if ([self canLockDevice]) {
+        [items addObject:[MLStreamMenuItem itemWithTitle:@"Lock iPad" symbol:@"lock" handler:^{
+            [weakSelf showLockHint];
+        }]];
+    }
+    [items addObject:[MLStreamMenuItem itemWithTitle:@"Start menu" symbol:@"square.grid.2x2" handler:^{
+        [KeyboardSupport tapKey:0x5B ctrl:NO alt:NO shift:NO win:NO];
+    }]];
+    [items addObject:[MLStreamMenuItem itemWithTitle:@"Task View" symbol:@"rectangle.on.rectangle" handler:^{
+        [KeyboardSupport tapKey:0x09 ctrl:NO alt:NO shift:NO win:YES];
+    }]];
+    [items addObject:[MLStreamMenuItem itemWithTitle:@"Desktop" symbol:@"desktopcomputer" handler:^{
+        [KeyboardSupport tapKey:0x44 ctrl:NO alt:NO shift:NO win:YES];
+    }]];
+    [items addObject:[MLStreamMenuItem itemWithTitle:@"Escape" symbol:@"escape" handler:^{
+        [KeyboardSupport tapKey:0x1B ctrl:NO alt:NO shift:NO win:NO];
+    }]];
+    [items addObject:[MLStreamMenuItem itemWithTitle:@"Screenshot" symbol:@"camera.viewfinder" handler:^{
+        [KeyboardSupport tapKey:0x53 ctrl:NO alt:NO shift:YES win:YES];
+    }]];
+    if (_scrollView != nil ? _scrollView.zoomScale > 1.0 : !CGAffineTransformIsIdentity(_streamView.transform)) {
+        [items addObject:[MLStreamMenuItem itemWithTitle:@"Reset zoom" symbol:@"arrow.down.right.and.arrow.up.left" handler:^{
+            [weakSelf resetZoom];
+        }]];
+    }
+    MLStreamMenuItem* end = [MLStreamMenuItem itemWithTitle:@"End stream" symbol:@"xmark.circle" handler:^{
+        Log(LOG_I, @"Stream menu requested stream exit");
+        [weakSelf returnToMainFrame];
+    }];
+    end.destructive = YES;
+    [items addObject:end];
+    return items;
+}
+
+- (void)resetZoom {
+    if (_scrollView != nil) {
+        [_scrollView setZoomScale:1.0 animated:YES];
+    }
+    else {
+        [UIView animateWithDuration:0.25 animations:^{
+            self->_streamView.transform = CGAffineTransformIdentity;
+        }];
+    }
+}
+
 - (void)showInputHint:(NSString*)text symbol:(NSString*)symbol {
+    [self showInputHint:text symbol:symbol duration:3];
+}
+
+// A small pill at the top of the stream that fades away by itself
+- (void)showInputHint:(NSString*)text symbol:(NSString*)symbol duration:(NSTimeInterval)duration {
     [_inputHintView removeFromSuperview];
     
     UIVisualEffectView* pill = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
@@ -816,7 +941,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         pill.alpha = 1;
         pill.transform = CGAffineTransformIdentity;
     }];
-    [UIView animateWithDuration:0.4 delay:3.0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
+    [UIView animateWithDuration:0.4 delay:duration options:UIViewAnimationOptionBeginFromCurrentState animations:^{
         pill.alpha = 0;
     } completion:^(BOOL finished) {
         if (finished) {

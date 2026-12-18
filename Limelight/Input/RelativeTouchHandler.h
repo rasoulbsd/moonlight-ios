@@ -71,6 +71,8 @@ typedef NS_ENUM(NSInteger, MLTrackpadPinchMode) {
 + (NSString*)nameForGesture:(MLTrackpadGesture)gesture;
 + (NSString*)symbolForGesture:(MLTrackpadGesture)gesture;
 
+// Zoom the app on the PC one step (Ctrl+wheel)
++ (void)sendAppZoom:(BOOL)zoomIn;
 + (MLTrackpadPinchMode)pinchMode;
 + (void)setPinchMode:(MLTrackpadPinchMode)mode;
 + (NSString*)nameForPinchMode:(MLTrackpadPinchMode)mode;
