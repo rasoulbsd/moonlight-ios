@@ -1323,6 +1323,7 @@ static NSMutableSet* hostList;
     
 #if !TARGET_OS_TV
     [[self revealViewController] setPrimaryViewController:self];
+    [MLDisplayOptions applyDefaultsForWindow:self.view.window];
 #endif
     
     [self.navigationController setNavigationBarHidden:NO animated:YES];

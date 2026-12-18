@@ -897,6 +897,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [items addObject:[MLStreamMenuItem itemWithTitle:@"Task View" symbol:@"rectangle.on.rectangle" handler:^{
         [KeyboardSupport tapKey:0x09 ctrl:NO alt:NO shift:NO win:YES];
     }]];
+    // Win+Shift+Right: the active window moves to the next screen, for when this
+    // device is a second screen
+    [items addObject:[MLStreamMenuItem itemWithTitle:@"Bring window" symbol:@"macwindow.badge.plus" handler:^{
+        [KeyboardSupport tapKey:0x27 ctrl:NO alt:NO shift:YES win:YES];
+    }]];
     [items addObject:[MLStreamMenuItem itemWithTitle:@"Desktop" symbol:@"desktopcomputer" handler:^{
         [KeyboardSupport tapKey:0x44 ctrl:NO alt:NO shift:NO win:YES];
     }]];

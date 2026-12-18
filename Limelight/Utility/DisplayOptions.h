@@ -37,6 +37,9 @@ typedef NS_ENUM(NSInteger, MLPictureShape) {
 @property (class, nonatomic) CGFloat displayScale;
 // The display's resolution at the given scale
 + (CGSize)displaySizeForWindow:(nullable UIWindow*)window safeArea:(BOOL)safeArea scale:(CGFloat)scale;
+// Once: replaces the original 1280x720 with the display's own resolution, unless
+// the picture's settings were changed before
++ (void)applyDefaultsForWindow:(UIWindow*)window;
 // What a stream started now would ask the host for
 + (CGSize)streamSizeForSettings:(TemporarySettings*)settings window:(nullable UIWindow*)window;
 

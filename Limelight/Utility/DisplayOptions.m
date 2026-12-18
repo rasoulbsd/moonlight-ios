@@ -6,10 +6,12 @@
 #import "DisplayOptions.h"
 #import "MLTheme.h"
 #import "Utils.h"
+#import "DataManager.h"
 
 #import <VideoToolbox/VideoToolbox.h>
 
 static NSString* const kDisplayScaleKey = @"ml.display.scale";
+static NSString* const kDefaultsAppliedKey = @"ml.display.defaultsApplied";
 
 @implementation MLDisplayOptions
 
@@ -124,6 +126,25 @@ static NSString* const kDisplayScaleKey = @"ml.display.scale";
     }
     // Video encoders require even dimensions
     return CGSizeMake(MAX(256L, lround(size.width * scale) & ~1L), MAX(256L, lround(size.height * scale) & ~1L));
+}
+
++ (void)applyDefaultsForWindow:(UIWindow*)window {
+    NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
+    if (window == nil || [defaults boolForKey:kDefaultsAppliedKey]) {
+        return;
+    }
+    [defaults setBool:YES forKey:kDefaultsAppliedKey];
+
+    DataManager* dataMan = [[DataManager alloc] init];
+    TemporarySettings* settings = [dataMan getSettings];
+    if (settings.resolutionMode != RESOLUTION_MODE_FIXED || [settings.width integerValue] != 1280 || [settings.height integerValue] != 720 ||
+        [settings.bitrate integerValue] != 10000 || settings.videoScalingMode != VIDEO_SCALING_FIT) {
+        return;
+    }
+    settings.resolutionMode = RESOLUTION_MODE_FULL;
+    settings.bitrate = @([self recommendedBitrateForSize:[self streamSizeForSettings:settings window:window] frameRate:[settings.framerate integerValue]]);
+    [dataMan saveSettings:settings];
+    Log(LOG_I, @"Matching the display by default");
 }
 
 + (CGSize)streamSizeForSettings:(TemporarySettings*)settings window:(UIWindow*)window {
