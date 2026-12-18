@@ -13,6 +13,7 @@
 
 @interface DataManager : NSObject
 
+- (void) saveSettings:(TemporarySettings*)settings;
 - (void) saveSettingsWithBitrate:(NSInteger)bitrate
                        framerate:(NSInteger)framerate
                           height:(NSInteger)height

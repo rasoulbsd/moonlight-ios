@@ -30,6 +30,8 @@
 - (OnScreenControlsLevel) getCurrentOscState;
 - (CGSize) getVideoAreaSize;
 - (void) toggleKeyboard;
+// How the video fits our bounds (VIDEO_SCALING_*). Can change during a stream.
+@property (nonatomic) int videoScalingMode;
 
 #if !TARGET_OS_TV
 - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;

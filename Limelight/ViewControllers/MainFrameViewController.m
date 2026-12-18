@@ -30,6 +30,7 @@
 
 #if !TARGET_OS_TV
 #import "SettingsViewController.h"
+#import "../Utility/DisplayOptions.h"
 #else
 #import <sys/utsname.h>
 #endif
@@ -50,7 +51,6 @@
     UIAlertController* _pairAlert;
     LoadingFrameViewController* _loadingFrame;
     UIScrollView* hostScrollView;
-    FrontViewPosition currentPosition;
     NSArray* _sortedAppList;
     NSCache* _boxArtCache;
     bool _background;
@@ -711,8 +711,12 @@ static NSMutableSet* hostList;
     if (streamSettings.resolutionMode == RESOLUTION_MODE_FULL ||
         streamSettings.resolutionMode == RESOLUTION_MODE_SAFE_AREA) {
         // Match the display we're about to stream on
+#if TARGET_OS_TV
         CGSize displayResolution = [Utils getDisplayResolutionForWindow:self.view.window
                                                                safeArea:streamSettings.resolutionMode == RESOLUTION_MODE_SAFE_AREA];
+#else
+        CGSize displayResolution = [MLDisplayOptions streamSizeForSettings:streamSettings window:self.view.window];
+#endif
         _streamConfig.width = displayResolution.width;
         _streamConfig.height = displayResolution.height;
         Log(LOG_I, @"Matching display resolution: %dx%d", _streamConfig.width, _streamConfig.height);
@@ -801,14 +805,6 @@ static NSMutableSet* hostList;
     
     [_appManager stopRetrieving];
     
-#if !TARGET_OS_TV
-    if (currentPosition != FrontViewPositionLeft) {
-        // This must not be animated because we need the position
-        // to change (and notify our callback to save settings data)
-        // before we call prepareToStreamApp.
-        [[self revealViewController] revealToggleAnimated:NO];
-    }
-#endif
 
     TemporaryApp* currentApp = [self findRunningApp:app.host];
     
@@ -937,14 +933,6 @@ static NSMutableSet* hostList;
     
     [_appManager stopRetrieving];
     
-#if !TARGET_OS_TV
-    if (currentPosition != FrontViewPositionLeft) {
-        // This must not be animated because we need the position
-        // to change (and notify our callback to save settings data)
-        // before we call prepareToStreamApp.
-        [[self revealViewController] revealToggleAnimated:NO];
-    }
-#endif
     
     if ([self findRunningApp:app.host]) {
         // If there's a running app, display a menu
@@ -965,13 +953,14 @@ static NSMutableSet* hostList;
 }
 
 #if !TARGET_OS_TV
-- (void)revealController:(SWRevealViewController *)revealController didMoveToPosition:(FrontViewPosition)position {
-    // If we moved back to the center position, we should save the settings
-    if (position == FrontViewPositionLeft) {
-        [(SettingsViewController*)[revealController rearViewController] saveSettings];
-    }
-    
-    currentPosition = position;
+- (void)showSettings {
+    MLHapticTap();
+    UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:[[SettingsViewController alloc] init]];
+    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    nav.navigationBar.tintColor = MLTintColor();
+    nav.modalPresentationStyle = UIModalPresentationFormSheet;
+    nav.preferredContentSize = CGSizeMake(640, 900);
+    [self presentViewController:nav animated:YES completion:nil];
 }
 #endif
 
@@ -1097,25 +1086,14 @@ static NSMutableSet* hostList;
     _settingsButton.accessibilityLabel = @"Settings";
         
 #if !TARGET_OS_TV
-    // Set the side bar button action. When it's tapped, it'll show the sidebar.
-    [_settingsButton setTarget:self.revealViewController];
-    [_settingsButton setAction:@selector(revealToggle:)];
+    [_settingsButton setTarget:self];
+    [_settingsButton setAction:@selector(showSettings)];
     
     // Set the host name button action. When it's tapped, it'll show the host selection view.
     [_upButton setTarget:self];
     [_upButton setAction:@selector(showHostSelectionView)];
     [self disableUpButton];
     
-    // Set the gesture
-    [self.view addGestureRecognizer:self.revealViewController.panGestureRecognizer];
-    
-    // Get callbacks associated with the viewController
-    [self.revealViewController setDelegate:self];
-    
-    // Disable bounce-back on reveal VC otherwise the settings will snap closed
-    // if the user drags all the way off the screen opposite the settings pane.
-    self.revealViewController.bounceBackOnOverdraw = NO;
-
     // The navigation bar can sit below a reserved area at the top of the screen even
     // with the status bar hidden (like on iPhone Duo), so fill that area with the
     // navigation bar color instead of leaving a black band above the bar.
@@ -1151,9 +1129,6 @@ static NSMutableSet* hostList;
 #endif
     
     _loadingFrame = [self.storyboard instantiateViewControllerWithIdentifier:@"loadingFrame"];
-    
-    // Set the current position to the center
-    currentPosition = FrontViewPositionLeft;
     
     // Set up crypto
     [CryptoManager generateKeyPairUsingSSL];

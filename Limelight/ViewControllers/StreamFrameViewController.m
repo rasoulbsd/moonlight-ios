@@ -14,6 +14,7 @@
 #import "DataManager.h"
 #import "KeyboardSupport.h"
 #import "StreamMenu.h"
+#import "../Utility/DisplayOptions.h"
 #import "../Utility/MLTheme.h"
 
 #include <sys/socket.h>
@@ -840,6 +841,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
             [KeyboardSupport setInputCaptured:!captured];
         }]];
     }
+    [items addObject:[MLStreamMenuItem itemWithTitle:@"Picture fit" symbol:[MLDisplayOptions symbolForScalingMode:_streamView.videoScalingMode] handler:^{
+        [weakSelf nextScalingMode];
+    }]];
     if ([self canLockDevice]) {
         [items addObject:[MLStreamMenuItem itemWithTitle:@"Lock iPad" symbol:@"lock" handler:^{
             [weakSelf showLockHint];
@@ -872,6 +876,22 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     end.destructive = YES;
     [items addObject:end];
     return items;
+}
+
+// Show everything -> fill -> stretch, kept for the next stream
+- (void)nextScalingMode {
+    int mode = (_streamView.videoScalingMode + 1) % (VIDEO_SCALING_STRETCH + 1);
+    _streamView.videoScalingMode = mode;
+    
+    DataManager* dataMan = [[DataManager alloc] init];
+    TemporarySettings* settings = [dataMan getSettings];
+    settings.videoScalingMode = (typeof(settings.videoScalingMode))mode;
+    [dataMan saveSettings:settings];
+    
+    CGSize picture = CGSizeMake(self.streamConfig.width, self.streamConfig.height);
+    [self showInputHint:[NSString stringWithFormat:@"%@ · %@", [MLDisplayOptions nameForScalingMode:mode],
+                         [MLDisplayOptions descriptionForPicture:picture scalingMode:mode onScreen:_streamView.bounds.size]]
+                 symbol:[MLDisplayOptions symbolForScalingMode:mode]];
 }
 
 - (void)resetZoom {

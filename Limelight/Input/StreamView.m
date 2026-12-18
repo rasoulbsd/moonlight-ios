@@ -192,6 +192,16 @@
     }
 }
 
+- (int)videoScalingMode {
+    return videoScalingMode;
+}
+
+- (void)setVideoScalingMode:(int)mode {
+    videoScalingMode = mode;
+    self.clipsToBounds = (mode == VIDEO_SCALING_FILL);
+    [self setNeedsLayout];
+}
+
 - (CGSize) getVideoAreaSize {
     if (streamAspectRatio <= 0) {
         // Not set up yet

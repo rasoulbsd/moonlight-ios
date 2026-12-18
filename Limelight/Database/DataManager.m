@@ -52,6 +52,26 @@
     return uid;
 }
 
+- (void) saveSettings:(TemporarySettings*)settings {
+    [self saveSettingsWithBitrate:[settings.bitrate integerValue]
+                        framerate:[settings.framerate integerValue]
+                           height:[settings.height integerValue]
+                            width:[settings.width integerValue]
+                   resolutionMode:settings.resolutionMode
+                      audioConfig:[settings.audioConfig integerValue]
+                 onscreenControls:[settings.onscreenControls integerValue]
+                    optimizeGames:settings.optimizeGames
+                  multiController:settings.multiController
+                  swapABXYButtons:settings.swapABXYButtons
+                        audioOnPC:settings.playAudioOnPC
+                   preferredCodec:settings.preferredCodec
+                   useFramePacing:settings.useFramePacing
+                        enableHdr:settings.enableHdr
+                absoluteTouchMode:settings.absoluteTouchMode
+                     statsOverlay:settings.statsOverlay
+                 videoScalingMode:settings.videoScalingMode];
+}
+
 - (void) saveSettingsWithBitrate:(NSInteger)bitrate
                        framerate:(NSInteger)framerate
                           height:(NSInteger)height

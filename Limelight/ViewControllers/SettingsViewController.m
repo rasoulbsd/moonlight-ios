@@ -15,17 +15,10 @@
 #import "TemporarySettings.h"
 #import "DataManager.h"
 #import "Utils.h"
+#import "DisplayOptions.h"
 
 #import <VideoToolbox/VideoToolbox.h>
 #import <AVFoundation/AVFoundation.h>
-
-enum {
-    RESOLUTION_TABLE_SIZE = 7,
-    RESOLUTION_TABLE_SAFE_AREA_INDEX = 4,
-    RESOLUTION_TABLE_FULL_INDEX = 5,
-    RESOLUTION_TABLE_CUSTOM_INDEX = RESOLUTION_TABLE_SIZE - 1,
-};
-
 
 #pragma mark - Trackpad gesture settings
 
@@ -34,6 +27,9 @@ typedef void (^MLChoiceHandler)(NSInteger choice);
 // A simple checkmark list for picking one option
 @interface MLChoiceViewController : UITableViewController
 - (instancetype)initWithTitle:(NSString*)title options:(NSArray<NSString*>*)options selected:(NSInteger)selected handler:(MLChoiceHandler)handler;
+// Shown under each option
+@property (nonatomic) NSArray<NSString*>* details;
+@property (nonatomic) NSString* footer;
 @end
 
 @implementation MLChoiceViewController {
@@ -61,6 +57,10 @@ typedef void (^MLChoiceHandler)(NSInteger choice);
     return _options.count;
 }
 
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return _footer;
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:@"choice"];
     if (cell == nil) {
@@ -69,6 +69,9 @@ typedef void (^MLChoiceHandler)(NSInteger choice);
     UIListContentConfiguration* content = [cell defaultContentConfiguration];
     content.text = _options[indexPath.row];
     content.textProperties.color = MLTextColor();
+    content.secondaryText = indexPath.row < _details.count ? _details[indexPath.row] : nil;
+    content.secondaryTextProperties.color = MLMutedTextColor();
+    content.textToSecondaryTextVerticalPadding = 3;
     cell.contentConfiguration = content;
     cell.backgroundColor = MLCardColor();
     cell.accessoryType = indexPath.row == _selected ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
@@ -528,737 +531,689 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
 
 @end
 
-@implementation SettingsViewController {
-    NSInteger _bitrate;
-    NSInteger _lastSelectedResolutionIndex;
-    BOOL _safeAreaPadded;
-    CGSize _resolutionTable[RESOLUTION_TABLE_SIZE];
-    CGSize _lastWindowSize;
-    UIEdgeInsets _lastWindowSafeAreaInsets;
-    CGFloat _lastWindowNativeScale;
-}
+#pragma mark - Main settings
 
-@dynamic overrideUserInterfaceStyle;
-
-static NSString* bitrateFormat = @"Bitrate: %.1f Mbps";
 static const int bitrateTable[] = {
-    500,
-    1000,
-    1500,
-    2000,
-    2500,
-    3000,
-    4000,
-    5000,
-    6000,
-    7000,
-    8000,
-    9000,
-    10000,
-    12000,
-    15000,
-    18000,
-    20000,
-    30000,
-    40000,
-    50000,
-    60000,
-    70000,
-    80000,
-    100000,
-    120000,
-    150000,
+    500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 12000, 15000, 18000,
+    20000, 30000, 40000, 50000, 60000, 70000, 80000, 100000, 120000, 150000,
+};
+static const int bitrateCount = sizeof(bitrateTable) / sizeof(bitrateTable[0]);
+
+typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
+    MLSettingsRowKindPage,
+    MLSettingsRowKindSwitch,
+    MLSettingsRowKindBitrate,
+    MLSettingsRowKindLink,
 };
 
--(int)getSliderValueForBitrate:(NSInteger)bitrate {
-    int i;
-    
-    for (i = 0; i < (sizeof(bitrateTable) / sizeof(*bitrateTable)); i++) {
-        if (bitrate <= bitrateTable[i]) {
-            return i;
-        }
-    }
-    
-    // Return the last entry in the table
-    return i - 1;
+@interface MLSettingsRow : NSObject
+@property (nonatomic) MLSettingsRowKind kind;
+@property (nonatomic) NSString* title;
+@property (nonatomic) NSString* detail;
+@property (nonatomic) NSString* value;
+@property (nonatomic) NSString* symbol;
+@property (nonatomic) UIColor* color;
+@property (nonatomic) BOOL on;
+@property (nonatomic) BOOL disabled;
+@property (nonatomic, copy) void (^tapped)(void);
+@property (nonatomic, copy) void (^switched)(BOOL on);
+@end
+
+@implementation MLSettingsRow
+@end
+
+@interface MLSettingsSection : NSObject
+@property (nonatomic) NSString* title;
+@property (nonatomic) NSString* footer;
+@property (nonatomic) NSArray<MLSettingsRow*>* rows;
+@end
+
+@implementation MLSettingsSection
+@end
+
+@implementation SettingsViewController {
+    TemporarySettings* _settings;
+    NSArray<MLSettingsSection*>* _sections;
+    MLPicturePreview* _preview;
+    UILabel* _previewTitle;
+    UILabel* _previewDetail;
+    CGSize _lastScreenSize;
 }
 
-- (UIWindow *)activeWindow {
-    UIWindow *window = self.view.window ?: ((AppDelegate *)[UIApplication sharedApplication].delegate).window;
-    if (window == nil) {
-        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-            if ([scene isKindOfClass:[UIWindowScene class]]) {
-                UIWindowScene *windowScene = (UIWindowScene*)scene;
-                window = windowScene.keyWindow ?: windowScene.windows.firstObject;
-                if (window != nil) {
-                    break;
-                }
-            }
-        }
-    }
-    return window;
-}
-
-// The safe area and full screen resolutions depend on the display we're
-// shown on, which can change while we're alive (like when an iPhone Duo is
-// folded or unfolded), so we recompute them whenever our window metrics change.
-- (BOOL)updateDisplayResolutions {
-    UIWindow *window = [self activeWindow];
-    if (window == nil) {
-        return NO;
-    }
-
-    CGSize windowSize = window.bounds.size;
-    UIEdgeInsets safeInsets = window.safeAreaInsets;
-    CGFloat nativeScale = (window.windowScene.screen ?: window.screen).nativeScale;
-    if (CGSizeEqualToSize(windowSize, _lastWindowSize) &&
-        UIEdgeInsetsEqualToEdgeInsets(safeInsets, _lastWindowSafeAreaInsets) &&
-        nativeScale == _lastWindowNativeScale) {
-        return NO;
-    }
-
-    _lastWindowSize = windowSize;
-    _lastWindowSafeAreaInsets = safeInsets;
-    _lastWindowNativeScale = nativeScale;
-
-    _resolutionTable[RESOLUTION_TABLE_SAFE_AREA_INDEX] = [Utils getDisplayResolutionForWindow:window safeArea:YES];
-    _resolutionTable[RESOLUTION_TABLE_FULL_INDEX] = [Utils getDisplayResolutionForWindow:window safeArea:NO];
-    return YES;
-}
-
-- (void)refreshDisplayResolutions {
-    NSInteger selectedResolution = [self.resolutionSelector selectedSegmentIndex];
-    BOOL lastSegmentSelected = selectedResolution + 1 == [self.resolutionSelector numberOfSegments];
-    if ([self updateDisplayResolutions] && !lastSegmentSelected &&
-        (selectedResolution == RESOLUTION_TABLE_SAFE_AREA_INDEX || selectedResolution == RESOLUTION_TABLE_FULL_INDEX)) {
-        [self updateResolutionDisplayViewText];
-    }
-}
-
-// This view is rooted at a ScrollView. To make it scrollable,
-// we'll update content size here.
--(void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    [self refreshDisplayResolutions];
-
-    CGFloat highestViewY = 0;
-    
-    // Enumerate the scroll view's subviews looking for the
-    // highest view Y value to set our scroll view's content
-    // size.
-    for (UIView* view in self.scrollView.subviews) {
-        // UIScrollViews have 2 default child views
-        // which represent the horizontal and vertical scrolling
-        // indicators. Ignore any views we don't recognize.
-        if (![view isKindOfClass:[UILabel class]] &&
-            ![view isKindOfClass:[UISegmentedControl class]] &&
-            ![view isKindOfClass:[UISlider class]] &&
-            ![view isKindOfClass:[UIButton class]]) {
-            continue;
-        }
-        
-        CGFloat currentViewY = view.frame.origin.y + view.frame.size.height;
-        if (currentViewY > highestViewY) {
-            highestViewY = currentViewY;
-        }
-    }
-    
-    // Add a bit of padding so the view doesn't end right at the button of the display
-    self.scrollView.contentSize = CGSizeMake(self.scrollView.contentSize.width,
-                                             highestViewY + 20);
-}
-
-// Adjust the subviews for the safe area on the iPhone X.
-- (void)viewSafeAreaInsetsDidChange {
-    [super viewSafeAreaInsetsDidChange];
-    
-    // HACK: The official safe area is much too large for our purposes
-    // so we'll just use the presence of any safe area to indicate we should
-    // pad by 20. The safe area can change many times (like when an iPhone Duo
-    // is folded or unfolded), so only pad once and remove it when not needed.
-    BOOL needsPadding = self.view.safeAreaInsets.left >= 20 || self.view.safeAreaInsets.right >= 20;
-    if (needsPadding != _safeAreaPadded) {
-        for (UIView* view in self.view.subviews) {
-            view.frame = CGRectOffset(view.frame, needsPadding ? 20 : -20, 0);
-        }
-        _safeAreaPadded = needsPadding;
-    }
-
-    [self refreshDisplayResolutions];
-}
-
-- (BOOL)isCustomResolution:(CGSize)res {
-    if (res.width <= 0 || res.height <= 0) {
-        return NO;
-    }
-
-    // Only compare against the fixed resolutions, since a custom resolution
-    // can match the display-dependent ones on some displays but not others
-    for (int i = 0; i < RESOLUTION_TABLE_SAFE_AREA_INDEX; i++) {
-        if (res.width == _resolutionTable[i].width && res.height == _resolutionTable[i].height) {
-            return NO;
-        }
-    }
-    
-    return YES;
-}
-
-// Older versions saved the safe area and full screen resolutions as the size of
-// the display they were chosen on, computed from the window size and UI scale.
-- (BOOL)isLegacyDisplayResolution:(CGSize)res safeArea:(BOOL)safeArea {
-    UIWindow *window = [self activeWindow];
-    CGFloat width = window.frame.size.width;
-    if (safeArea) {
-        width -= window.safeAreaInsets.left + window.safeAreaInsets.right;
-    }
-    return window != nil &&
-        (NSInteger)res.width == (NSInteger)(width * window.screen.scale) &&
-        (NSInteger)res.height == (NSInteger)(window.frame.size.height * window.screen.scale);
-}
-
-- (void)applyTheme {
-    self.view.backgroundColor = MLBackgroundColor();
-    self.scrollView.backgroundColor = [UIColor clearColor];
-    self.view.tintColor = MLTintColor();
-
-    NSArray<UISegmentedControl*>* selectors = @[
-        self.framerateSelector, self.resolutionSelector, self.videoScalingSelector,
-        self.touchModeSelector, self.onscreenControlSelector, self.optimizeSettingsSelector,
-        self.multiControllerSelector, self.swapABXYButtonsSelector, self.audioOnPCSelector,
-        self.codecSelector, self.hdrSelector, self.framePacingSelector, self.statsOverlaySelector
-    ];
-    for (UISegmentedControl* selector in selectors) {
-        if (![selector isKindOfClass:[UISegmentedControl class]]) {
-            continue;
-        }
-        selector.backgroundColor = MLCardColor();
-        selector.selectedSegmentTintColor = MLPrimaryColor();
-        [selector setTitleTextAttributes:@{ NSForegroundColorAttributeName: MLMutedTextColor(),
-                                            NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightMedium] }
-                                forState:UIControlStateNormal];
-        [selector setTitleTextAttributes:@{ NSForegroundColorAttributeName: [UIColor whiteColor],
-                                            NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold] }
-                                forState:UIControlStateSelected];
-        [selector addTarget:self action:@selector(themeSelectionChanged:) forControlEvents:UIControlEventValueChanged];
-    }
-
-    self.bitrateSlider.minimumTrackTintColor = MLTintColor();
-    self.bitrateSlider.maximumTrackTintColor = MLCardRaisedColor();
-    self.bitrateLabel.textColor = MLTextColor();
-    self.resolutionDisplayView.backgroundColor = MLCardColor();
-}
-
-- (void)addTrackpadGesturesButton {
-    CGRect anchor = self.touchModeSelector.frame;
-    CGFloat height = 44;
-    CGFloat inserted = height + 14;
-
-    // Make room below the touch mode selector (the storyboard uses fixed frames)
-    for (UIView* view in self.scrollView.subviews) {
-        if (view.frame.origin.y > CGRectGetMaxY(anchor)) {
-            view.frame = CGRectOffset(view.frame, 0, inserted);
-        }
-    }
-
-    UIButtonConfiguration* config = [UIButtonConfiguration filledButtonConfiguration];
-    config.title = @"Trackpad & Keyboard";
-    config.subtitle = @"Gestures, scrolling, Mac shortcuts";
-    config.image = [UIImage systemImageNamed:@"hand.draw"];
-    config.imagePadding = 10;
-    config.baseBackgroundColor = MLCardRaisedColor();
-    config.baseForegroundColor = MLTextColor();
-    config.cornerStyle = UIButtonConfigurationCornerStyleLarge;
-    config.titleAlignment = UIButtonConfigurationTitleAlignmentLeading;
-    config.contentInsets = NSDirectionalEdgeInsetsMake(6, 12, 6, 12);
-
-    UIButton* button = [UIButton buttonWithConfiguration:config primaryAction:nil];
-    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
-    button.frame = CGRectMake(anchor.origin.x, CGRectGetMaxY(anchor) + 10, anchor.size.width, height);
-    button.autoresizingMask = self.touchModeSelector.autoresizingMask;
-    button.accessibilityHint = @"Choose what trackpad taps, swipes and pinches do";
-    [button addTarget:self action:@selector(showTrackpadGestures) forControlEvents:UIControlEventTouchUpInside];
-    [self.scrollView addSubview:button];
-}
-
-- (void)showTrackpadGestures {
-    MLHapticTap();
-    UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:[[MLTrackpadSettingsViewController alloc] init]];
-    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    nav.navigationBar.tintColor = MLTintColor();
-    nav.modalPresentationStyle = UIModalPresentationPageSheet;
-    UIViewController* presenter = self;
-    while (presenter.presentedViewController != nil) {
-        presenter = presenter.presentedViewController;
-    }
-    [presenter presentViewController:nav animated:YES completion:nil];
-}
-
-- (void)themeSelectionChanged:(id)sender {
-    MLHapticSelection();
+- (instancetype)init {
+    self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    self.title = @"Settings";
+    _settings = [[[DataManager alloc] init] getSettings];
+    return self;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-
-    // Always run settings in dark mode because we want the light fonts
-    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    [self applyTheme];
-    [self addTrackpadGesturesButton];
-    
-    DataManager* dataMan = [[DataManager alloc] init];
-    TemporarySettings* currentSettings = [dataMan getSettings];
-    
-    // Ensure we pick a bitrate that falls exactly onto a slider notch
-    _bitrate = bitrateTable[[self getSliderValueForBitrate:[currentSettings.bitrate intValue]]];
-
-    self.resolutionDisplayView.layer.cornerRadius = 10;
-    self.resolutionDisplayView.clipsToBounds = YES;
-    UITapGestureRecognizer *resolutionDisplayViewTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(resolutionDisplayViewTapped:)];
-    [self.resolutionDisplayView addGestureRecognizer:resolutionDisplayViewTap];
-    
-    _resolutionTable[0] = CGSizeMake(640, 360);
-    _resolutionTable[1] = CGSizeMake(1280, 720);
-    _resolutionTable[2] = CGSizeMake(1920, 1080);
-    _resolutionTable[3] = CGSizeMake(3840, 2160);
-    [self updateDisplayResolutions]; // safe area and full screen
-
-    CGSize savedRes = CGSizeMake([currentSettings.width integerValue], [currentSettings.height integerValue]);
-
-    // Treat display sizes saved by older versions as the display-matching options
-    // they were chosen from, so they're saved as such and follow the display
-    BOOL legacyFull = (currentSettings.resolutionMode == RESOLUTION_MODE_FIXED) && [self isCustomResolution:savedRes] && [self isLegacyDisplayResolution:savedRes safeArea:NO];
-    BOOL legacySafeArea = (currentSettings.resolutionMode == RESOLUTION_MODE_FIXED) && [self isCustomResolution:savedRes] && !legacyFull && [self isLegacyDisplayResolution:savedRes safeArea:YES];
-
-    // Don't populate the custom entry unless we have a custom resolution
-    if (currentSettings.resolutionMode == RESOLUTION_MODE_FIXED && [self isCustomResolution:savedRes] && !legacyFull && !legacySafeArea) {
-        _resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX] = savedRes;
-    }
-    else {
-        _resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX] = CGSizeMake(0, 0);
-    }
-    
-    NSInteger framerate;
-    switch ([currentSettings.framerate integerValue]) {
-        case 30:
-            framerate = 0;
-            break;
-        default:
-        case 60:
-            framerate = 1;
-            break;
-        case 120:
-            framerate = 2;
-            break;
-    }
-
-    NSInteger resolution = 1;
-    if (currentSettings.resolutionMode == RESOLUTION_MODE_SAFE_AREA || legacySafeArea) {
-        resolution = RESOLUTION_TABLE_SAFE_AREA_INDEX;
-    }
-    else if (currentSettings.resolutionMode == RESOLUTION_MODE_FULL || legacyFull) {
-        resolution = RESOLUTION_TABLE_FULL_INDEX;
-    }
-    else if ([self isCustomResolution:_resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX]]) {
-        resolution = RESOLUTION_TABLE_CUSTOM_INDEX;
-    }
-    else {
-        for (int i = 0; i < RESOLUTION_TABLE_SAFE_AREA_INDEX; i++) {
-            if ((int) _resolutionTable[i].height == [currentSettings.height intValue]
-                && (int) _resolutionTable[i].width == [currentSettings.width intValue]) {
-                resolution = i;
-                break;
-            }
-        }
-    }
-
-    // Only show the 120 FPS option if we have a > 60-ish Hz display
-    UIWindow *window = [self activeWindow];
-    UIScreen *screen = window.windowScene.screen ?: window.screen ?: [UIScreen mainScreen];
-    if (screen.maximumFramesPerSecond <= 62) {
-        [self.framerateSelector removeSegmentAtIndex:2 animated:NO];
-        if (framerate >= 2) {
-            framerate = 1;
-        }
-    }
-
-    // Disable codec selector segments for unsupported codecs
-    if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)) {
-        [self.codecSelector removeSegmentAtIndex:2 animated:NO];
-    }
-    if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {
-        [self.codecSelector removeSegmentAtIndex:1 animated:NO];
-
-        // Only enable the 4K option for "recent" devices. We'll judge that by whether
-        // they support HEVC decoding (A9 or later).
-        [self.resolutionSelector setEnabled:NO forSegmentAtIndex:3];
-    }
-    switch (currentSettings.preferredCodec) {
-        case CODEC_PREF_AUTO:
-            [self.codecSelector setSelectedSegmentIndex:self.codecSelector.numberOfSegments - 1];
-            break;
-            
-        case CODEC_PREF_AV1:
-            [self.codecSelector setSelectedSegmentIndex:2];
-            break;
-            
-        case CODEC_PREF_HEVC:
-            [self.codecSelector setSelectedSegmentIndex:1];
-            break;
-            
-        case CODEC_PREF_H264:
-            [self.codecSelector setSelectedSegmentIndex:0];
-            break;
-    }
-    
-    if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) || !(AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10)) {
-        [self.hdrSelector removeAllSegments];
-        [self.hdrSelector insertSegmentWithTitle:@"Unsupported on this device" atIndex:0 animated:NO];
-        [self.hdrSelector setEnabled:NO];
-    }
-    else {
-        [self.hdrSelector setSelectedSegmentIndex:currentSettings.enableHdr ? 1 : 0];
-    }
-    
-    [self.videoScalingSelector setSelectedSegmentIndex:currentSettings.videoScalingMode];
-    [self.touchModeSelector setSelectedSegmentIndex:currentSettings.absoluteTouchMode ? 1 : 0];
-    [self.touchModeSelector addTarget:self action:@selector(touchModeChanged) forControlEvents:UIControlEventValueChanged];
-    [self.statsOverlaySelector setSelectedSegmentIndex:currentSettings.statsOverlay ? 1 : 0];
-    [self.optimizeSettingsSelector setSelectedSegmentIndex:currentSettings.optimizeGames ? 1 : 0];
-    [self.framePacingSelector setSelectedSegmentIndex:currentSettings.useFramePacing ? 1 : 0];
-    [self.multiControllerSelector setSelectedSegmentIndex:currentSettings.multiController ? 1 : 0];
-    [self.swapABXYButtonsSelector setSelectedSegmentIndex:currentSettings.swapABXYButtons ? 1 : 0];
-    [self.audioOnPCSelector setSelectedSegmentIndex:currentSettings.playAudioOnPC ? 1 : 0];
-    NSInteger onscreenControls = [currentSettings.onscreenControls integerValue];
-    _lastSelectedResolutionIndex = resolution;
-    [self.resolutionSelector setSelectedSegmentIndex:resolution];
-    [self.resolutionSelector addTarget:self action:@selector(newResolutionChosen) forControlEvents:UIControlEventValueChanged];
-    [self.framerateSelector setSelectedSegmentIndex:framerate];
-    [self.framerateSelector addTarget:self action:@selector(updateBitrate) forControlEvents:UIControlEventValueChanged];
-    [self.onscreenControlSelector setSelectedSegmentIndex:onscreenControls];
-    [self.onscreenControlSelector setEnabled:!currentSettings.absoluteTouchMode];
-    [self.bitrateSlider setMinimumValue:0];
-    [self.bitrateSlider setMaximumValue:(sizeof(bitrateTable) / sizeof(*bitrateTable)) - 1];
-    [self.bitrateSlider setValue:[self getSliderValueForBitrate:_bitrate] animated:YES];
-    [self.bitrateSlider addTarget:self action:@selector(bitrateSliderMoved) forControlEvents:UIControlEventValueChanged];
-    [self updateBitrateText];
-    [self updateResolutionDisplayViewText];
+    self.tableView.backgroundColor = MLBackgroundColor();
+    self.tableView.tintColor = MLTintColor();
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 52;
+    self.navigationItem.backButtonDisplayMode = UINavigationItemBackButtonDisplayModeMinimal;
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(done)];
+    [self makePreview];
+    [self refresh];
 }
 
-- (void) touchModeChanged {
-    // Disable on-screen controls in absolute touch mode
-    [self.onscreenControlSelector setEnabled:[self.touchModeSelector selectedSegmentIndex] == 0];
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self refresh];
 }
 
-- (void) updateBitrate {
-    NSInteger fps = [self getChosenFrameRate];
-    NSInteger width = [self getChosenStreamWidth];
-    NSInteger height = [self getChosenStreamHeight];
-    NSInteger defaultBitrate;
-    
-    // This logic is shamelessly stolen from Moonlight Qt:
-    // https://github.com/moonlight-stream/moonlight-qt/blob/master/app/settings/streamingpreferences.cpp
-    
-    // Don't scale bitrate linearly beyond 60 FPS. It's definitely not a linear
-    // bitrate increase for frame rate once we get to values that high.
-    float frameRateFactor = (fps <= 60 ? fps : (sqrtf(fps / 60.f) * 60.f)) / 30.f;
+// The display can change while we're open (like when an iPhone Duo is folded or unfolded)
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (!CGSizeEqualToSize([self screenSize], _lastScreenSize)) {
+        [self refresh];
+    }
+    UIView* header = self.tableView.tableHeaderView;
+    if (header.bounds.size.width != self.tableView.bounds.size.width) {
+        header.frame = CGRectMake(0, 0, self.tableView.bounds.size.width, header.bounds.size.height);
+        self.tableView.tableHeaderView = header;
+    }
+}
 
-    // TODO: Collect some empirical data to see if these defaults make sense.
-    // We're just using the values that the Shield used, as we have for years.
-    struct {
-        NSInteger pixels;
-        int factor;
-    } resTable[] = {
-        { 640 * 360, 1 },
-        { 854 * 480, 2 },
-        { 1280 * 720, 5 },
-        { 1920 * 1080, 10 },
-        { 2560 * 1440, 20 },
-        { 3840 * 2160, 40 },
-        { -1, -1 }
+- (void)done {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (CGSize)screenSize {
+    return [MLDisplayOptions displaySizeForWindow:self.view.window safeArea:NO scale:1.0];
+}
+
+- (CGSize)streamSize {
+    return [MLDisplayOptions streamSizeForSettings:_settings window:self.view.window];
+}
+
+- (void)save {
+    [[[DataManager alloc] init] saveSettings:_settings];
+    [self refresh];
+}
+
+// A new size or frame rate needs a new bitrate
+- (void)saveWithRecommendedBitrate {
+    _settings.bitrate = @(bitrateTable[[self sliderValueForBitrate:[MLDisplayOptions recommendedBitrateForSize:[self streamSize] frameRate:[_settings.framerate integerValue]]]]);
+    [self save];
+}
+
+- (int)sliderValueForBitrate:(NSInteger)bitrate {
+    for (int i = 0; i < bitrateCount; i++) {
+        if (bitrate <= bitrateTable[i]) {
+            return i;
+        }
+    }
+    return bitrateCount - 1;
+}
+
+#pragma mark Preview
+
+- (void)makePreview {
+    UIView* header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 248)];
+    _preview = [[MLPicturePreview alloc] initWithFrame:CGRectZero];
+    _previewTitle = [[UILabel alloc] init];
+    _previewTitle.font = [UIFont monospacedDigitSystemFontOfSize:17 weight:UIFontWeightSemibold];
+    _previewTitle.textColor = MLTextColor();
+    _previewDetail = [[UILabel alloc] init];
+    _previewDetail.font = [UIFont systemFontOfSize:14];
+    _previewDetail.textColor = MLMutedTextColor();
+    for (UILabel* label in @[_previewTitle, _previewDetail]) {
+        label.textAlignment = NSTextAlignmentCenter;
+        label.adjustsFontSizeToFitWidth = YES;
+        label.minimumScaleFactor = 0.7;
+    }
+    for (UIView* view in @[_preview, _previewTitle, _previewDetail]) {
+        view.translatesAutoresizingMaskIntoConstraints = NO;
+        [header addSubview:view];
+    }
+    [NSLayoutConstraint activateConstraints:@[
+        [_preview.topAnchor constraintEqualToAnchor:header.topAnchor constant:8],
+        [_preview.centerXAnchor constraintEqualToAnchor:header.centerXAnchor],
+        [_preview.widthAnchor constraintEqualToConstant:280],
+        [_preview.heightAnchor constraintEqualToConstant:176],
+        [_previewTitle.topAnchor constraintEqualToAnchor:_preview.bottomAnchor constant:8],
+        [_previewTitle.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:20],
+        [_previewTitle.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-20],
+        [_previewDetail.topAnchor constraintEqualToAnchor:_previewTitle.bottomAnchor constant:2],
+        [_previewDetail.leadingAnchor constraintEqualToAnchor:_previewTitle.leadingAnchor],
+        [_previewDetail.trailingAnchor constraintEqualToAnchor:_previewTitle.trailingAnchor],
+    ]];
+    self.tableView.tableHeaderView = header;
+}
+
++ (NSString*)nameForSize:(CGSize)size {
+    return [NSString stringWithFormat:@"%ld × %ld", (long)size.width, (long)size.height];
+}
+
++ (NSString*)nameForBitrate:(NSInteger)bitrate {
+    return bitrate % 1000 == 0 ? [NSString stringWithFormat:@"%ld Mbps", (long)bitrate / 1000] : [NSString stringWithFormat:@"%.1f Mbps", bitrate / 1000.0];
+}
+
+#pragma mark Rows
+
+- (MLSettingsRow*)rowWithTitle:(NSString*)title symbol:(NSString*)symbol color:(NSUInteger)color {
+    MLSettingsRow* row = [[MLSettingsRow alloc] init];
+    row.title = title;
+    row.symbol = symbol;
+    row.color = MLColorHex((uint32_t)color, 1.0);
+    return row;
+}
+
+- (MLSettingsRow*)pageWithTitle:(NSString*)title symbol:(NSString*)symbol color:(NSUInteger)color value:(NSString*)value tapped:(void (^)(void))tapped {
+    MLSettingsRow* row = [self rowWithTitle:title symbol:symbol color:color];
+    row.kind = MLSettingsRowKindPage;
+    row.value = value;
+    row.tapped = tapped;
+    return row;
+}
+
+- (MLSettingsRow*)switchWithTitle:(NSString*)title detail:(NSString*)detail symbol:(NSString*)symbol color:(NSUInteger)color on:(BOOL)on switched:(void (^)(BOOL on))switched {
+    MLSettingsRow* row = [self rowWithTitle:title symbol:symbol color:color];
+    row.kind = MLSettingsRowKindSwitch;
+    row.detail = detail;
+    row.on = on;
+    row.switched = switched;
+    return row;
+}
+
+- (MLSettingsRow*)linkWithTitle:(NSString*)title symbol:(NSString*)symbol url:(NSString*)url {
+    MLSettingsRow* row = [self rowWithTitle:title symbol:symbol color:0x64748B];
+    row.kind = MLSettingsRowKindLink;
+    row.tapped = ^{
+        [Utils launchUrl:url];
     };
-
-    // Calculate the resolution factor by linear interpolation of the resolution table
-    float resolutionFactor;
-    NSInteger pixels = width * height;
-    for (int i = 0;; i++) {
-        if (pixels == resTable[i].pixels) {
-            // We can bail immediately for exact matches
-            resolutionFactor = resTable[i].factor;
-            break;
-        }
-        else if (pixels < resTable[i].pixels) {
-            if (i == 0) {
-                // Never go below the lowest resolution entry
-                resolutionFactor = resTable[i].factor;
-            }
-            else {
-                // Interpolate between the entry greater than the chosen resolution (i) and the entry less than the chosen resolution (i-1)
-                resolutionFactor = ((float)(pixels - resTable[i-1].pixels) / (resTable[i].pixels - resTable[i-1].pixels)) * (resTable[i].factor - resTable[i-1].factor) + resTable[i-1].factor;
-            }
-            break;
-        }
-        else if (resTable[i].pixels == -1) {
-            // Never go above the highest resolution entry
-            resolutionFactor = resTable[i-1].factor;
-            break;
-        }
-    }
-
-    defaultBitrate = round(resolutionFactor * frameRateFactor) * 1000;
-    _bitrate = MIN(defaultBitrate, 100000);
-    [self.bitrateSlider setValue:[self getSliderValueForBitrate:_bitrate] animated:YES];
-    
-    [self updateBitrateText];
+    return row;
 }
 
-- (void) newResolutionChosen {
-    BOOL lastSegmentSelected = [self.resolutionSelector selectedSegmentIndex] + 1 == [self.resolutionSelector numberOfSegments];
-    if (lastSegmentSelected) {
-        [self promptCustomResolutionDialog];
-    }
-    else {
-        [self updateBitrate];
-        [self updateResolutionDisplayViewText];
-        _lastSelectedResolutionIndex = [self.resolutionSelector selectedSegmentIndex];
-    }
+- (MLSettingsSection*)sectionWithTitle:(NSString*)title footer:(NSString*)footer rows:(NSArray<MLSettingsRow*>*)rows {
+    MLSettingsSection* section = [[MLSettingsSection alloc] init];
+    section.title = title;
+    section.footer = footer;
+    section.rows = rows;
+    return section;
 }
 
-- (void) promptCustomResolutionDialog {
-    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"Enter Custom Resolution" message:nil preferredStyle:UIAlertControllerStyleAlert];
+- (void)refresh {
+    if (!self.isViewLoaded) {
+        return;
+    }
+    CGSize screen = [self screenSize];
+    CGSize size = [self streamSize];
+    _lastScreenSize = screen;
+    [_preview setPicture:size scalingMode:_settings.videoScalingMode screen:screen];
+    _previewTitle.text = [NSString stringWithFormat:@"%@ · %@ FPS · %@", [SettingsViewController nameForSize:size], _settings.framerate,
+                          [SettingsViewController nameForBitrate:[_settings.bitrate integerValue]]];
+    _previewDetail.text = [MLDisplayOptions descriptionForPicture:size scalingMode:_settings.videoScalingMode onScreen:screen];
+    _sections = [self makeSections];
+    [self.tableView reloadData];
+}
 
-    [alertController addTextFieldWithConfigurationHandler:^(UITextField *textField) {
-        textField.placeholder = @"Video Width";
-        textField.clearButtonMode = UITextFieldViewModeWhileEditing;
-        textField.keyboardType = UIKeyboardTypeNumberPad;
-        
-        if (self->_resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].width == 0) {
-            textField.text = @"";
+- (NSArray<MLSettingsSection*>*)makeSections {
+    __weak typeof(self) weakSelf = self;
+    TemporarySettings* settings = _settings;
+    MLPictureShape shape = [MLDisplayOptions shapeForSettings:settings];
+    BOOL matching = shape == MLPictureShapeMatchDisplay;
+
+    // -- Picture
+    NSMutableArray<MLSettingsRow*>* picture = [NSMutableArray array];
+    [picture addObject:[self pageWithTitle:@"Quick setup" symbol:@"wand.and.stars" color:0xF43F5E value:nil tapped:^{ [weakSelf showQuickSetup]; }]];
+    [picture addObject:[self pageWithTitle:@"Shape" symbol:@"aspectratio" color:0x7C3AED value:[MLDisplayOptions nameForShape:shape] tapped:^{ [weakSelf showShapes]; }]];
+    [picture addObject:[self pageWithTitle:@"Resolution" symbol:@"square.resize" color:0x4F46E5 value:[SettingsViewController nameForSize:[self streamSize]] tapped:^{ [weakSelf showResolutions]; }]];
+    [picture addObject:[self pageWithTitle:@"On this screen" symbol:@"rectangle.inset.filled" color:0x2563EB value:[MLDisplayOptions nameForScalingMode:settings.videoScalingMode] tapped:^{ [weakSelf showScalingModes]; }]];
+    CGSize safe = [MLDisplayOptions displaySizeForWindow:self.view.window safeArea:YES scale:1.0];
+    if (matching && safe.width < [self screenSize].width) {
+        [picture addObject:[self switchWithTitle:@"Avoid the camera cutout" detail:@"A slightly narrower picture, with nothing behind the rounded corners" symbol:@"iphone.landscape" color:0x0891B2 on:settings.resolutionMode == RESOLUTION_MODE_SAFE_AREA switched:^(BOOL on) {
+            settings.resolutionMode = on ? RESOLUTION_MODE_SAFE_AREA : RESOLUTION_MODE_FULL;
+            [weakSelf saveWithRecommendedBitrate];
+        }]];
+    }
+    [picture addObject:[self switchWithTitle:@"Let the PC change its resolution" detail:@"Also optimizes some game settings" symbol:@"display" color:0x0D9488 on:settings.optimizeGames switched:^(BOOL on) {
+        settings.optimizeGames = on;
+        [weakSelf save];
+    }]];
+
+    // -- Performance
+    NSMutableArray<MLSettingsRow*>* performance = [NSMutableArray array];
+    [performance addObject:[self pageWithTitle:@"Frame rate" symbol:@"speedometer" color:0xEA580C value:[NSString stringWithFormat:@"%@ FPS", settings.framerate] tapped:^{ [weakSelf showFrameRates]; }]];
+    MLSettingsRow* bitrate = [self rowWithTitle:@"Bitrate" symbol:@"antenna.radiowaves.left.and.right" color:0x16A34A];
+    bitrate.kind = MLSettingsRowKindBitrate;
+    [performance addObject:bitrate];
+    [performance addObject:[self pageWithTitle:@"Video codec" symbol:@"film" color:0x7C3AED value:[self codecName:settings.preferredCodec] tapped:^{ [weakSelf showCodecs]; }]];
+    BOOL hdrSupported = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) && (AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10) != 0;
+    MLSettingsRow* hdr = [self switchWithTitle:@"HDR" detail:hdrSupported ? @"Needs HDR turned on in Windows" : @"This device's screen doesn't support it" symbol:@"sun.max" color:0xD97706 on:hdrSupported && settings.enableHdr switched:^(BOOL on) {
+        settings.enableHdr = on;
+        [weakSelf save];
+    }];
+    hdr.disabled = !hdrSupported;
+    [performance addObject:hdr];
+    [performance addObject:[self switchWithTitle:@"Smoother video" detail:@"Evens out frames, with slightly more delay" symbol:@"waveform.path" color:0x2563EB on:settings.useFramePacing switched:^(BOOL on) {
+        settings.useFramePacing = on;
+        [weakSelf save];
+    }]];
+    [performance addObject:[self switchWithTitle:@"Show statistics" detail:@"Frame rate, delay and lost frames during a stream" symbol:@"chart.bar" color:0x64748B on:settings.statsOverlay switched:^(BOOL on) {
+        settings.statsOverlay = on;
+        [weakSelf save];
+    }]];
+
+    // -- Control
+    NSMutableArray<MLSettingsRow*>* control = [NSMutableArray array];
+    [control addObject:[self pageWithTitle:@"Touching the screen" symbol:@"hand.tap" color:0x7C3AED value:settings.absoluteTouchMode ? @"Touchscreen" : @"Trackpad" tapped:^{ [weakSelf showTouchModes]; }]];
+    [control addObject:[self pageWithTitle:@"Trackpad & Keyboard" symbol:@"hand.draw" color:0x4F46E5 value:nil tapped:^{
+        [weakSelf.navigationController pushViewController:[[MLTrackpadSettingsViewController alloc] init] animated:YES];
+    }]];
+    if ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+        [control addObject:[self pageWithTitle:@"Full iPad lock" symbol:@"lock" color:0xF43F5E value:UIAccessibilityIsGuidedAccessEnabled() ? @"On" : nil tapped:^{
+            [weakSelf.navigationController pushViewController:[[MLLockGuideViewController alloc] init] animated:YES];
+        }]];
+    }
+
+    // -- Controllers
+    NSMutableArray<MLSettingsRow*>* controllers = [NSMutableArray array];
+    MLSettingsRow* onscreen = [self pageWithTitle:@"On-screen controller" symbol:@"gamecontroller" color:0x16A34A value:[self onscreenControlNames][MIN(3, MAX(0, [settings.onscreenControls integerValue]))] tapped:^{ [weakSelf showOnscreenControls]; }];
+    onscreen.disabled = settings.absoluteTouchMode;
+    onscreen.detail = settings.absoluteTouchMode ? @"Only in Trackpad mode" : nil;
+    [controllers addObject:onscreen];
+    [controllers addObject:[self switchWithTitle:@"More than one controller" detail:nil symbol:@"person.2" color:0x0891B2 on:settings.multiController switched:^(BOOL on) {
+        settings.multiController = on;
+        [weakSelf save];
+    }]];
+    [controllers addObject:[self switchWithTitle:@"Swap A/B and X/Y" detail:nil symbol:@"arrow.triangle.swap" color:0xEA580C on:settings.swapABXYButtons switched:^(BOOL on) {
+        settings.swapABXYButtons = on;
+        [weakSelf save];
+    }]];
+
+    NSDictionary* info = [NSBundle mainBundle].infoDictionary;
+    return @[
+        [self sectionWithTitle:@"Picture" footer:matching ?
+            @"If you still see black bars with Match, the PC isn't changing its resolution. Turn that on in Sunshine under Configuration, Audio/Video, or choose 16:9 here and fill the screen." :
+            @"Choose the shape of the PC's monitor, then how it should sit on this screen." rows:picture],
+        [self sectionWithTitle:@"Performance" footer:@"Lower the bitrate or the resolution if the video stutters." rows:performance],
+        [self sectionWithTitle:@"Control" footer:nil rows:control],
+        [self sectionWithTitle:@"Controllers" footer:nil rows:controllers],
+        [self sectionWithTitle:@"Sound" footer:nil rows:@[
+            [self switchWithTitle:@"Also play sound on the PC" detail:nil symbol:@"speaker.wave.2" color:0x16A34A on:settings.playAudioOnPC switched:^(BOOL on) {
+                settings.playAudioOnPC = on;
+                [weakSelf save];
+            }],
+        ]],
+        [self sectionWithTitle:@"About" footer:[NSString stringWithFormat:@"Sunward %@ (%@)", info[@"CFBundleShortVersionString"], info[@"CFBundleVersion"]] rows:@[
+            [self linkWithTitle:@"Help" symbol:@"questionmark" url:@"https://rasoulbsd.github.io/sunward-ios/support.html"],
+            [self linkWithTitle:@"Privacy policy" symbol:@"hand.raised" url:@"https://rasoulbsd.github.io/sunward-ios/privacy.html"],
+            [self linkWithTitle:@"Source code and license" symbol:@"chevron.left.forwardslash.chevron.right" url:@"https://github.com/rasoulbsd/sunward-ios/tree/redesign"],
+        ]],
+    ];
+}
+
+#pragma mark Choices
+
+- (void)showChoices:(NSString*)title options:(NSArray<NSString*>*)options details:(NSArray<NSString*>*)details footer:(NSString*)footer selected:(NSInteger)selected handler:(MLChoiceHandler)handler {
+    MLChoiceViewController* picker = [[MLChoiceViewController alloc] initWithTitle:title options:options selected:selected handler:handler];
+    picker.details = details;
+    picker.footer = footer;
+    [self.navigationController pushViewController:picker animated:YES];
+}
+
+- (void)showQuickSetup {
+    TemporarySettings* settings = _settings;
+    [self showChoices:@"Quick setup"
+              options:@[@"The PC adapts to this screen", @"16:9 PC, fill this screen", @"16:9 PC, show everything"]
+              details:@[@"Sharpest, with no black bars. Sunshine must be allowed to change the PC's resolution.",
+                        @"No black bars on any PC. The edges of the PC's picture are cut off.",
+                        @"Nothing is cut off. Black bars on screens with another shape."]
+               footer:@"Not sure? Try the first one. If you see black bars, use the second."
+             selected:-1
+              handler:^(NSInteger choice) {
+        if (choice == 0) {
+            settings.resolutionMode = RESOLUTION_MODE_FULL;
+            settings.optimizeGames = YES;
+            MLDisplayOptions.displayScale = 1.0;
         }
         else {
-            textField.text = [NSString stringWithFormat:@"%d", (int) self->_resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].width];
+            settings.resolutionMode = RESOLUTION_MODE_FIXED;
+            settings.width = @1920;
+            settings.height = @1080;
         }
+        settings.videoScalingMode = choice == 1 ? VIDEO_SCALING_FILL : VIDEO_SCALING_FIT;
+        [self saveWithRecommendedBitrate];
     }];
+}
 
-    [alertController addTextFieldWithConfigurationHandler:^(UITextField *textField) {
-        textField.placeholder = @"Video Height";
-        textField.clearButtonMode = UITextFieldViewModeWhileEditing;
-        textField.keyboardType = UIKeyboardTypeNumberPad;
-        
-        if (self->_resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].height == 0) {
-            textField.text = @"";
-        }
-        else {
-            textField.text = [NSString stringWithFormat:@"%d", (int) self->_resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].height];
-        }
-    }];
-
-    [alertController addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        NSArray * textfields = alertController.textFields;
-        UITextField *widthField = textfields[0];
-        UITextField *heightField = textfields[1];
-        
-        long width = [widthField.text integerValue];
-        long height = [heightField.text integerValue];
-        if (width <= 0 || height <= 0) {
-            // Restore the previous selection
-            [self.resolutionSelector setSelectedSegmentIndex:self->_lastSelectedResolutionIndex];
+- (void)showShapes {
+    NSMutableArray* names = [NSMutableArray array];
+    NSMutableArray* details = [NSMutableArray array];
+    for (NSInteger shape = 0; shape < MLPictureShapeCount; shape++) {
+        [names addObject:[MLDisplayOptions nameForShape:(MLPictureShape)shape]];
+        [details addObject:[MLDisplayOptions detailForShape:(MLPictureShape)shape]];
+    }
+    TemporarySettings* settings = _settings;
+    CGFloat height = [self streamSize].height;
+    [self showChoices:@"Shape" options:names details:details footer:nil selected:[MLDisplayOptions shapeForSettings:settings] handler:^(NSInteger shape) {
+        if (shape == MLPictureShapeCustom) {
+            // After this page has closed
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self askForCustomSize]; });
             return;
         }
-        
-        // H.264 maximum
-        int maxResolutionDimension = 4096;
-        if (VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {
-            // HEVC maximum
-            maxResolutionDimension = 8192;
+        if (shape == MLPictureShapeMatchDisplay) {
+            if (settings.resolutionMode == RESOLUTION_MODE_FIXED) {
+                settings.resolutionMode = RESOLUTION_MODE_FULL;
+            }
         }
-        
-        // Cap to maximum valid dimensions
-        width = MIN(width, maxResolutionDimension);
-        height = MIN(height, maxResolutionDimension);
-        
-        // Cap to minimum valid dimensions
-        width = MAX(width, 256);
-        height = MAX(height, 256);
+        else {
+            // Keep about the same sharpness
+            CGSize best = CGSizeZero;
+            for (NSValue* value in [MLDisplayOptions sizesForShape:(MLPictureShape)shape]) {
+                if (CGSizeEqualToSize(best, CGSizeZero) || fabs(value.CGSizeValue.height - height) < fabs(best.height - height)) {
+                    best = value.CGSizeValue;
+                }
+            }
+            settings.resolutionMode = RESOLUTION_MODE_FIXED;
+            settings.width = @((NSInteger)best.width);
+            settings.height = @((NSInteger)best.height);
+        }
+        [self saveWithRecommendedBitrate];
+    }];
+}
 
-        // Video encoders require even dimensions
-        width &= ~1;
-        height &= ~1;
+- (void)showResolutions {
+    TemporarySettings* settings = _settings;
+    MLPictureShape shape = [MLDisplayOptions shapeForSettings:settings];
+    if (shape == MLPictureShapeCustom) {
+        [self askForCustomSize];
+        return;
+    }
 
-        self->_resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX] = CGSizeMake(width, height);
-        [self updateBitrate];
-        [self updateResolutionDisplayViewText];
-        self->_lastSelectedResolutionIndex = [self.resolutionSelector selectedSegmentIndex];
-        
-        UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"Custom Resolution Selected" message: @"Custom resolutions are not officially supported by GeForce Experience, so it will not set your host display resolution. You will need to set it manually while in game.\n\nResolutions that are not supported by your client or host PC may cause streaming errors." preferredStyle:UIAlertControllerStyleAlert];
-        [alertController addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-        [self presentViewController:alertController animated:YES completion:nil];
+    NSMutableArray* names = [NSMutableArray array];
+    NSInteger selected = -1;
+    if (shape == MLPictureShapeMatchDisplay) {
+        NSArray<NSNumber*>* scales = @[@1.0, @0.75, @0.5];
+        for (NSNumber* scale in scales) {
+            CGSize size = [MLDisplayOptions displaySizeForWindow:self.view.window safeArea:settings.resolutionMode == RESOLUTION_MODE_SAFE_AREA scale:[scale doubleValue]];
+            if (fabs([scale doubleValue] - MLDisplayOptions.displayScale) < 0.01) {
+                selected = names.count;
+            }
+            [names addObject:[SettingsViewController nameForSize:size]];
+        }
+        [self showChoices:@"Resolution" options:names details:@[@"Full sharpness", @"Balanced: less data, text is larger", @"Light: for slow networks"]
+                   footer:@"The PC needs to offer the size you choose." selected:selected handler:^(NSInteger choice) {
+            MLDisplayOptions.displayScale = [scales[choice] doubleValue];
+            [self saveWithRecommendedBitrate];
+        }];
+        return;
+    }
+
+    NSArray<NSValue*>* sizes = [MLDisplayOptions sizesForShape:shape];
+    CGSize current = [self streamSize];
+    for (NSValue* value in sizes) {
+        if (CGSizeEqualToSize(value.CGSizeValue, current)) {
+            selected = names.count;
+        }
+        [names addObject:[SettingsViewController nameForSize:value.CGSizeValue]];
+    }
+    [self showChoices:@"Resolution" options:names details:nil footer:@"More than the PC's own resolution doesn't look sharper." selected:selected handler:^(NSInteger choice) {
+        settings.width = @((NSInteger)sizes[choice].CGSizeValue.width);
+        settings.height = @((NSInteger)sizes[choice].CGSizeValue.height);
+        [self saveWithRecommendedBitrate];
+    }];
+}
+
+- (void)askForCustomSize {
+    CGSize current = [self streamSize];
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Custom resolution" message:@"The PC has to support this size too." preferredStyle:UIAlertControllerStyleAlert];
+    for (NSInteger i = 0; i < 2; i++) {
+        [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
+            field.placeholder = i == 0 ? @"Width" : @"Height";
+            field.text = [NSString stringWithFormat:@"%ld", (long)(i == 0 ? current.width : current.height)];
+            field.keyboardType = UIKeyboardTypeNumberPad;
+            field.clearButtonMode = UITextFieldViewModeWhileEditing;
+        }];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    __weak UIAlertController* weakAlert = alert;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Use" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+        NSInteger width = [weakAlert.textFields[0].text integerValue];
+        NSInteger height = [weakAlert.textFields[1].text integerValue];
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        // H.264 and HEVC maximums. Video encoders require even dimensions.
+        NSInteger largest = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) ? 8192 : 4096;
+        self->_settings.resolutionMode = RESOLUTION_MODE_FIXED;
+        self->_settings.width = @(MAX(256, MIN(largest, width)) & ~1);
+        self->_settings.height = @(MAX(256, MIN(largest, height)) & ~1);
+        [self saveWithRecommendedBitrate];
     }]];
-
-    [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
-        // Restore the previous selection
-        [self.resolutionSelector setSelectedSegmentIndex:self->_lastSelectedResolutionIndex];
-    }]];
-
-    [self presentViewController:alertController animated:YES completion:nil];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
-- (void)resolutionDisplayViewTapped:(UITapGestureRecognizer *)sender {
-    NSURL *url = [NSURL URLWithString:@"https://moonlight-stream.org/custom-resolution"];
-    if ([[UIApplication sharedApplication] canOpenURL:url]) {
-        [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+- (void)showScalingModes {
+    NSMutableArray* names = [NSMutableArray array];
+    NSMutableArray* details = [NSMutableArray array];
+    for (NSInteger mode = VIDEO_SCALING_FIT; mode <= VIDEO_SCALING_STRETCH; mode++) {
+        [names addObject:[MLDisplayOptions nameForScalingMode:mode]];
+        [details addObject:[MLDisplayOptions detailForScalingMode:mode]];
+    }
+    TemporarySettings* settings = _settings;
+    [self showChoices:@"On this screen" options:names details:details footer:@"You can also change this during a stream, from the round menu button." selected:settings.videoScalingMode handler:^(NSInteger mode) {
+        settings.videoScalingMode = (typeof(settings.videoScalingMode))mode;
+        [self save];
+    }];
+}
+
+- (void)showFrameRates {
+    UIScreen* screen = self.view.window.windowScene.screen ?: [UIScreen mainScreen];
+    NSArray<NSNumber*>* rates = screen.maximumFramesPerSecond > 62 ? @[@30, @60, @120] : @[@30, @60];
+    NSArray* details = @[@"For slow networks", @"Smooth, and right for most monitors", @"Smoothest, if the PC's monitor runs at 120 Hz or more"];
+    NSMutableArray* names = [NSMutableArray array];
+    for (NSNumber* rate in rates) {
+        [names addObject:[NSString stringWithFormat:@"%@ FPS", rate]];
+    }
+    NSUInteger selected = [rates indexOfObject:_settings.framerate];
+    TemporarySettings* settings = _settings;
+    [self showChoices:@"Frame rate" options:names details:details footer:nil selected:selected == NSNotFound ? -1 : selected handler:^(NSInteger choice) {
+        settings.framerate = rates[choice];
+        [self saveWithRecommendedBitrate];
+    }];
+}
+
+- (NSString*)codecName:(NSInteger)codec {
+    switch (codec) {
+        case CODEC_PREF_H264: return @"H.264";
+        case CODEC_PREF_HEVC: return @"HEVC";
+        case CODEC_PREF_AV1: return @"AV1";
+        default: return @"Automatic";
     }
 }
 
-- (void) updateResolutionDisplayViewText {
-    NSInteger width = [self getChosenStreamWidth];
-    NSInteger height = [self getChosenStreamHeight];
-    CGFloat viewFrameWidth = self.resolutionDisplayView.frame.size.width;
-    CGFloat viewFrameHeight = self.resolutionDisplayView.frame.size.height;
-    CGFloat padding = 10;
-    CGFloat fontSize = [UIFont smallSystemFontSize];
-    
-    for (UIView *subview in self.resolutionDisplayView.subviews) {
-        [subview removeFromSuperview];
+- (void)showCodecs {
+    NSMutableArray<NSNumber*>* codecs = [NSMutableArray arrayWithObject:@(CODEC_PREF_AUTO)];
+    NSMutableArray* details = [NSMutableArray arrayWithObject:@"The best one both sides support"];
+    if (VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)) {
+        [codecs addObject:@(CODEC_PREF_AV1)];
+        [details addObject:@"Best quality, needs a recent graphics card"];
     }
-    UILabel *label1 = [[UILabel alloc] init];
-    label1.text = @"Set PC/Game resolution: ";
-    label1.font = [UIFont systemFontOfSize:fontSize];
-    [label1 sizeToFit];
-    label1.frame = CGRectMake(padding, (viewFrameHeight - label1.frame.size.height) / 2, label1.frame.size.width, label1.frame.size.height);
-
-    UILabel *label2 = [[UILabel alloc] init];
-    label2.text = [NSString stringWithFormat:@"%ld x %ld", (long)width, (long)height];
-    [label2 sizeToFit];
-    label2.frame = CGRectMake(viewFrameWidth - label2.frame.size.width - padding, (viewFrameHeight - label2.frame.size.height) / 2, label2.frame.size.width, label2.frame.size.height);
-
-    [self.resolutionDisplayView addSubview:label1];
-    [self.resolutionDisplayView addSubview:label2];
-}
-
-- (void) bitrateSliderMoved {
-    assert(self.bitrateSlider.value < (sizeof(bitrateTable) / sizeof(*bitrateTable)));
-    _bitrate = bitrateTable[(int)self.bitrateSlider.value];
-    [self updateBitrateText];
-}
-
-- (void) updateBitrateText {
-    // Display bitrate in Mbps
-    [self.bitrateLabel setText:[NSString stringWithFormat:bitrateFormat, _bitrate / 1000.]];
-}
-
-- (NSInteger) getChosenFrameRate {
-    switch ([self.framerateSelector selectedSegmentIndex]) {
-        case 0:
-            return 30;
-        case 1:
-            return 60;
-        case 2:
-            return 120;
-        default:
-            abort();
+    if (VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {
+        [codecs addObject:@(CODEC_PREF_HEVC)];
+        [details addObject:@"Good quality at lower bitrates"];
     }
+    [codecs addObject:@(CODEC_PREF_H264)];
+    [details addObject:@"Works with every PC. Try it if the screen stays black."];
+    NSMutableArray* names = [NSMutableArray array];
+    for (NSNumber* codec in codecs) {
+        [names addObject:[self codecName:[codec integerValue]]];
+    }
+    TemporarySettings* settings = _settings;
+    NSUInteger selected = [codecs indexOfObject:@(settings.preferredCodec)];
+    [self showChoices:@"Video codec" options:names details:details footer:nil selected:selected == NSNotFound ? 0 : selected handler:^(NSInteger choice) {
+        settings.preferredCodec = (typeof(settings.preferredCodec))[codecs[choice] integerValue];
+        [self save];
+    }];
 }
 
-- (uint32_t) getChosenCodecPreference {
-    // Auto is always the last segment
-    if (self.codecSelector.selectedSegmentIndex == self.codecSelector.numberOfSegments - 1) {
-        return CODEC_PREF_AUTO;
+- (void)showTouchModes {
+    TemporarySettings* settings = _settings;
+    [self showChoices:@"Touching the screen" options:@[@"Trackpad", @"Touchscreen"]
+              details:@[@"The whole screen works like a MacBook trackpad, with gestures", @"Touch exactly where you want to click. Pinch to zoom the picture."]
+               footer:nil selected:settings.absoluteTouchMode ? 1 : 0 handler:^(NSInteger choice) {
+        settings.absoluteTouchMode = choice == 1;
+        [self save];
+    }];
+}
+
+- (NSArray<NSString*>*)onscreenControlNames {
+    return @[@"Off", @"Automatic", @"Simple", @"Full"];
+}
+
+- (void)showOnscreenControls {
+    TemporarySettings* settings = _settings;
+    [self showChoices:@"On-screen controller" options:[self onscreenControlNames]
+              details:@[@"Best for using the desktop", @"Shown when no controller is connected", @"Only the main buttons", @"Sticks, buttons and triggers"]
+               footer:nil selected:[settings.onscreenControls integerValue] handler:^(NSInteger choice) {
+        settings.onscreenControls = @(choice);
+        [self save];
+    }];
+}
+
+#pragma mark Table
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return _sections.count;
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return _sections[section].rows.count;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return _sections[section].title;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return _sections[section].footer;
+}
+
+// White symbol on a rounded colored square, like in the Settings app
++ (UIImage*)iconWithSymbol:(NSString*)symbol color:(UIColor*)color {
+    CGSize size = CGSizeMake(30, 30);
+    UIImageSymbolConfiguration* config = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightMedium];
+    UIImage* glyph = [[UIImage systemImageNamed:symbol withConfiguration:config] imageWithTintColor:[UIColor whiteColor] renderingMode:UIImageRenderingModeAlwaysOriginal];
+    return [[[UIGraphicsImageRenderer alloc] initWithSize:size] imageWithActions:^(UIGraphicsImageRendererContext* context) {
+        [color setFill];
+        [[UIBezierPath bezierPathWithRoundedRect:(CGRect){ CGPointZero, size } cornerRadius:7.5] fill];
+        CGFloat scale = MIN(1.0, 20.0 / MAX(glyph.size.width, glyph.size.height));
+        CGSize fitted = CGSizeMake(glyph.size.width * scale, glyph.size.height * scale);
+        [glyph drawInRect:CGRectMake((size.width - fitted.width) / 2, (size.height - fitted.height) / 2, fitted.width, fitted.height)];
+    }];
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    MLSettingsRow* row = _sections[indexPath.section].rows[indexPath.row];
+    UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.backgroundColor = MLCardColor();
+    UIImage* icon = [SettingsViewController iconWithSymbol:row.symbol color:row.color];
+
+    if (row.kind == MLSettingsRowKindBitrate) {
+        [self fillBitrateCell:cell icon:icon];
+        return cell;
+    }
+
+    UIListContentConfiguration* content = row.value != nil ? [UIListContentConfiguration valueCellConfiguration] : [UIListContentConfiguration subtitleCellConfiguration];
+    content.image = icon;
+    content.text = row.title;
+    content.textProperties.color = MLTextColor();
+    content.secondaryText = row.value ?: row.detail;
+    content.secondaryTextProperties.color = MLMutedTextColor();
+    content.textToSecondaryTextVerticalPadding = 2;
+    cell.contentConfiguration = content;
+    cell.contentView.alpha = row.disabled ? 0.45 : 1.0;
+    cell.userInteractionEnabled = !row.disabled;
+
+    if (row.kind == MLSettingsRowKindSwitch) {
+        UISwitch* toggle = [[UISwitch alloc] init];
+        toggle.on = row.on;
+        toggle.enabled = !row.disabled;
+        toggle.onTintColor = MLPrimaryColor();
+        toggle.accessibilityLabel = row.title;
+        __weak UISwitch* weakToggle = toggle;
+        [toggle addAction:[UIAction actionWithHandler:^(UIAction* action) {
+            MLHapticSelection();
+            BOOL on = weakToggle.on;
+            // Let the switch finish moving before the table reloads
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                row.switched(on);
+            });
+        }] forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = toggle;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
     }
     else {
-        switch (self.codecSelector.selectedSegmentIndex) {
-            case 0:
-                return CODEC_PREF_H264;
-                
-            case 1:
-                return CODEC_PREF_HEVC;
-                
-            case 2:
-                return CODEC_PREF_AV1;
-                
-            default:
-                abort();
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    }
+    return cell;
+}
+
+- (void)fillBitrateCell:(UITableViewCell*)cell icon:(UIImage*)icon {
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+
+    UIImageView* iconView = [[UIImageView alloc] initWithImage:icon];
+    UILabel* title = [[UILabel alloc] init];
+    title.text = @"Bitrate";
+    title.textColor = MLTextColor();
+    title.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    UILabel* value = [[UILabel alloc] init];
+    value.textColor = MLMutedTextColor();
+    value.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    value.textAlignment = NSTextAlignmentRight;
+    value.text = [SettingsViewController nameForBitrate:[_settings.bitrate integerValue]];
+
+    UISlider* slider = [[UISlider alloc] init];
+    slider.maximumValue = bitrateCount - 1;
+    slider.value = [self sliderValueForBitrate:[_settings.bitrate integerValue]];
+    slider.minimumTrackTintColor = MLTintColor();
+    slider.accessibilityLabel = @"Bitrate";
+    __weak UISlider* weakSlider = slider;
+    __weak UILabel* weakValue = value;
+    __weak typeof(self) weakSelf = self;
+    [slider addAction:[UIAction actionWithHandler:^(UIAction* action) {
+        weakValue.text = [SettingsViewController nameForBitrate:bitrateTable[(int)lroundf(weakSlider.value)]];
+    }] forControlEvents:UIControlEventValueChanged];
+    [slider addAction:[UIAction actionWithHandler:^(UIAction* action) {
+        typeof(self) strongSelf = weakSelf;
+        if (strongSelf != nil) {
+            strongSelf->_settings.bitrate = @(bitrateTable[(int)lroundf(weakSlider.value)]);
+            [strongSelf save];
         }
+    }] forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+
+    for (UIView* view in @[iconView, title, value, slider]) {
+        view.translatesAutoresizingMaskIntoConstraints = NO;
+        [cell.contentView addSubview:view];
+    }
+    UILayoutGuide* margins = cell.contentView.layoutMarginsGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [iconView.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor],
+        [iconView.topAnchor constraintEqualToAnchor:margins.topAnchor],
+        [iconView.widthAnchor constraintEqualToConstant:30],
+        [iconView.heightAnchor constraintEqualToConstant:30],
+        [title.leadingAnchor constraintEqualToAnchor:iconView.trailingAnchor constant:16],
+        [title.centerYAnchor constraintEqualToAnchor:iconView.centerYAnchor],
+        [value.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor],
+        [value.centerYAnchor constraintEqualToAnchor:iconView.centerYAnchor],
+        [slider.topAnchor constraintEqualToAnchor:iconView.bottomAnchor constant:8],
+        [slider.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+        [slider.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor],
+        [slider.bottomAnchor constraintEqualToAnchor:margins.bottomAnchor],
+    ]];
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    MLSettingsRow* row = _sections[indexPath.section].rows[indexPath.row];
+    if (row.tapped != nil && !row.disabled) {
+        row.tapped();
     }
 }
-
-- (NSInteger) getChosenStreamHeight {
-    // because the 4k resolution can be removed
-    BOOL lastSegmentSelected = [self.resolutionSelector selectedSegmentIndex] + 1 == [self.resolutionSelector numberOfSegments];
-    if (lastSegmentSelected) {
-        return _resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].height;
-    }
-
-    return _resolutionTable[[self.resolutionSelector selectedSegmentIndex]].height;
-}
-
-- (NSInteger) getChosenStreamWidth {
-    // because the 4k resolution can be removed
-    BOOL lastSegmentSelected = [self.resolutionSelector selectedSegmentIndex] + 1 == [self.resolutionSelector numberOfSegments];
-    if (lastSegmentSelected) {
-        return _resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].width;
-    }
-
-    return _resolutionTable[[self.resolutionSelector selectedSegmentIndex]].width;
-}
-
-- (void) saveSettings {
-    DataManager* dataMan = [[DataManager alloc] init];
-    NSInteger framerate = [self getChosenFrameRate];
-    NSInteger height = [self getChosenStreamHeight];
-    NSInteger width = [self getChosenStreamWidth];
-
-    // Track whether the user chose a dynamic display-matching mode so it follows
-    // whichever display the stream starts on without overwriting width/height
-    ResolutionMode resolutionMode = RESOLUTION_MODE_FIXED;
-    NSInteger selectedResolution = [self.resolutionSelector selectedSegmentIndex];
-    BOOL lastSegmentSelected = selectedResolution + 1 == [self.resolutionSelector numberOfSegments];
-    if (!lastSegmentSelected && selectedResolution == RESOLUTION_TABLE_SAFE_AREA_INDEX) {
-        resolutionMode = RESOLUTION_MODE_SAFE_AREA;
-    }
-    else if (!lastSegmentSelected && selectedResolution == RESOLUTION_TABLE_FULL_INDEX) {
-        resolutionMode = RESOLUTION_MODE_FULL;
-    }
-
-    NSInteger onscreenControls = [self.onscreenControlSelector selectedSegmentIndex];
-    BOOL optimizeGames = [self.optimizeSettingsSelector selectedSegmentIndex] == 1;
-    BOOL multiController = [self.multiControllerSelector selectedSegmentIndex] == 1;
-    BOOL swapABXYButtons = [self.swapABXYButtonsSelector selectedSegmentIndex] == 1;
-    BOOL audioOnPC = [self.audioOnPCSelector selectedSegmentIndex] == 1;
-    uint32_t preferredCodec = [self getChosenCodecPreference];
-    BOOL useFramePacing = [self.framePacingSelector selectedSegmentIndex] == 1;
-    BOOL absoluteTouchMode = [self.touchModeSelector selectedSegmentIndex] == 1;
-    BOOL statsOverlay = [self.statsOverlaySelector selectedSegmentIndex] == 1;
-    BOOL enableHdr = [self.hdrSelector selectedSegmentIndex] == 1;
-    uint32_t videoScalingMode = (uint32_t)[self.videoScalingSelector selectedSegmentIndex];
-    [dataMan saveSettingsWithBitrate:_bitrate
-                           framerate:framerate
-                              height:height
-                               width:width
-                      resolutionMode:resolutionMode
-                         audioConfig:2 // Stereo
-                    onscreenControls:onscreenControls
-                       optimizeGames:optimizeGames
-                     multiController:multiController
-                     swapABXYButtons:swapABXYButtons
-                           audioOnPC:audioOnPC
-                      preferredCodec:preferredCodec
-                      useFramePacing:useFramePacing
-                           enableHdr:enableHdr
-                   absoluteTouchMode:absoluteTouchMode
-                        statsOverlay:statsOverlay
-                    videoScalingMode:videoScalingMode];
-}
-
-- (void)didReceiveMemoryWarning {
-    [super didReceiveMemoryWarning];
-    // Dispose of any resources that can be recreated.
-}
-
-
-#pragma mark - Navigation
-
-- (void)prepareForSegue:(UIStoryboardSegue *)segue sender:(id)sender {
-}
-
 
 @end
