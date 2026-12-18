@@ -13,6 +13,7 @@
 #import "KeyboardSupport.h"
 #import "StreamMenu.h"
 #import "DeviceStatusView.h"
+#import "PictureInPicture.h"
 #import "TemporarySettings.h"
 #import "DataManager.h"
 #import "Utils.h"
@@ -163,6 +164,77 @@ typedef void (^MLChoiceHandler)(NSInteger choice);
 
 @end
 
+// How to get Cmd+Tab and Cmd+Space to the PC without locking the iPad
+@interface MLCommandTabViewController : UITableViewController
+@end
+
+@implementation MLCommandTabViewController {
+    NSArray<NSString*>* _steps;
+}
+
+- (instancetype)init {
+    self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    self.title = @"Cmd+Tab on the PC";
+    _steps = @[ @"Open the iPad's Settings, then General, then Keyboard, then Hardware Keyboard, then Modifier Keys.",
+                @"Set Command Key to Control, and Control Key to Command.",
+                @"Come back here and turn on the switch above." ];
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.tableView.backgroundColor = MLBackgroundColor();
+    self.tableView.tintColor = MLTintColor();
+    self.tableView.allowsSelection = NO;
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return 2;
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return section == 0 ? 1 : _steps.count;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return section == 0 ? nil : @"How to swap them";
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return section == 0 ?
+        @"iPadOS keeps Cmd+Tab and Cmd+Space for itself, but it leaves Control to apps. With the two keys swapped, pressing Cmd+Tab switches windows on the PC. Sunward swaps them back, so every other shortcut stays where it is." :
+        @"The swap applies to the whole iPad: in other apps, the Control key then does what Command did, so Control+Tab switches iPad apps. If you type in more than one language, Cmd+Space may switch the language instead.";
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    UIListContentConfiguration* content = [cell defaultContentConfiguration];
+    content.textProperties.color = MLTextColor();
+    content.imageProperties.tintColor = MLTintColor();
+    if (indexPath.section == 0) {
+        content.text = @"Command and Control are swapped";
+        content.image = [UIImage systemImageNamed:@"command"];
+        UISwitch* toggle = [[UISwitch alloc] init];
+        toggle.on = KeyboardSupport.commandControlSwapped;
+        toggle.onTintColor = MLPrimaryColor();
+        toggle.accessibilityLabel = content.text;
+        [toggle addAction:[UIAction actionWithHandler:^(UIAction* action) {
+            MLHapticSelection();
+            KeyboardSupport.commandControlSwapped = ((UISwitch*)action.sender).on;
+        }] forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = toggle;
+    }
+    else {
+        content.text = _steps[indexPath.row];
+        content.image = [UIImage systemImageNamed:[NSString stringWithFormat:@"%ld.circle.fill", (long)indexPath.row + 1]];
+    }
+    cell.contentConfiguration = content;
+    cell.backgroundColor = MLCardColor();
+    return cell;
+}
+
+@end
+
 // Rows of the Keyboard & Stream section (also the tags of their switches)
 typedef NS_ENUM(NSInteger, MLKeyboardRow) {
     MLKeyboardRowMacShortcuts = 100,
@@ -272,7 +344,7 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
         case MLTrackpadSectionFourFinger:
             return @"Desktop and window shortcuts are sent as Windows keyboard shortcuts.";
         case MLTrackpadSectionKeyboard:
-            return @"Cmd works as Ctrl. Cmd+Tab is Alt+Tab, Cmd+Space is Windows search, Cmd+Q is Alt+F4, Cmd+← and → go to the line start and end, Option+← and → move by word, Cmd+Shift+4 is Snipping Tool, Ctrl+← and → switch desktops.\n\nDuring a stream the mouse and keyboard stay in the stream. Ctrl+Option+Shift+Z releases them and captures them again, Cmd+Option+Q or Ctrl+Option+Shift+Q ends the stream.";
+            return @"Cmd works as Ctrl. Cmd+Tab is Alt+Tab, Cmd+Space is Windows search, Cmd+Q is Alt+F4, Cmd+← and → go to the line start and end, Option+← and → move by word, Cmd+Shift+4 is Snipping Tool, Ctrl+← and → switch desktops.\n\nDuring a stream the mouse and keyboard stay in the stream. Ctrl+Option+Shift+Z releases them and captures them again, Cmd+Option+Q or Ctrl+Option+Shift+Q ends the stream. With Ctrl+Option+Shift, S shows statistics, V types the iPad's clipboard on the PC, and M switches between trackpad and touchscreen.";
         default:
             return nil;
     }
@@ -858,6 +930,9 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
         [control addObject:[self pageWithTitle:@"Full iPad lock" symbol:@"lock" color:0xF43F5E value:UIAccessibilityIsGuidedAccessEnabled() ? @"On" : nil tapped:^{
             [weakSelf.navigationController pushViewController:[[MLLockGuideViewController alloc] init] animated:YES];
         }]];
+        [control addObject:[self pageWithTitle:@"Cmd+Tab on the PC" symbol:@"command" color:0x0891B2 value:KeyboardSupport.commandControlSwapped ? @"On" : nil tapped:^{
+            [weakSelf.navigationController pushViewController:[[MLCommandTabViewController alloc] init] animated:YES];
+        }]];
     }
 
     // -- Controllers
@@ -889,6 +964,7 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
         ]],
     ]];
     MLSettingsSection* controlSection = [self sectionWithTitle:@"Control" footer:nil rows:control];
+    [sections addObject:[self appSwitchSection]];
     [sections addObject:[self statusSection]];
     
     if (_reconnect != nil) {
@@ -953,6 +1029,47 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
         }]];
     }
     return [self sectionWithTitle:[device stringByAppendingString:@" status"] footer:@"The round menu can switch this too." rows:rows];
+}
+
+- (MLSettingsSection*)appSwitchSection {
+    __weak typeof(self) weakSelf = self;
+    MLAppSwitchMode mode = MLAppSwitching.mode;
+    NSMutableArray<MLSettingsRow*>* rows = [NSMutableArray array];
+    [rows addObject:[self pageWithTitle:@"The stream" symbol:@"pip" color:0x7C3AED value:[MLAppSwitching nameForMode:mode] tapped:^{ [weakSelf showAppSwitchModes]; }]];
+    if (mode != MLAppSwitchModeEnd) {
+        [rows addObject:[self switchWithTitle:@"Mute the PC" detail:@"Until you come back" symbol:@"speaker.slash" color:0x16A34A on:MLAppSwitching.mutes switched:^(BOOL on) {
+            MLAppSwitching.mutes = on;
+            [weakSelf save];
+        }]];
+        [rows addObject:[self pageWithTitle:@"End it when out of sight for" symbol:@"hourglass" color:0xEA580C value:[MLAppSwitching nameForMinutes:MLAppSwitching.minutes] tapped:^{ [weakSelf showAppSwitchMinutes]; }]];
+    }
+    return [self sectionWithTitle:@"When you switch apps" footer:nil rows:rows];
+}
+
+- (void)showAppSwitchModes {
+    NSMutableArray* names = [NSMutableArray array];
+    for (NSInteger mode = 0; mode < MLAppSwitchModeCount; mode++) {
+        [names addObject:[MLAppSwitching nameForMode:(MLAppSwitchMode)mode]];
+    }
+    [self showChoices:@"When you switch apps" options:names
+              details:@[@"The PC keeps showing in a small floating window", @"Stays connected without showing anything, so coming back is instant", @"Disconnects right away"]
+               footer:nil selected:MLAppSwitching.mode handler:^(NSInteger choice) {
+        MLAppSwitching.mode = (MLAppSwitchMode)choice;
+        [self save];
+    }];
+}
+
+- (void)showAppSwitchMinutes {
+    NSArray<NSNumber*>* choices = @[@5, @30, @60, @0];
+    NSMutableArray* names = [NSMutableArray array];
+    for (NSNumber* minutes in choices) {
+        [names addObject:[MLAppSwitching nameForMinutes:minutes.integerValue]];
+    }
+    NSUInteger selected = [choices indexOfObject:@(MLAppSwitching.minutes)];
+    [self showChoices:@"End it when out of sight for" options:names details:nil footer:@"A stream in the background uses battery and data. The small window doesn't count as out of sight." selected:selected == NSNotFound ? -1 : selected handler:^(NSInteger choice) {
+        MLAppSwitching.minutes = choices[choice].integerValue;
+        [self save];
+    }];
 }
 
 - (void)showStatusModes {

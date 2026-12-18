@@ -7,6 +7,8 @@
 //
 
 #import "Connection.h"
+
+#include <stdatomic.h>
 #if !TARGET_OS_TV
 #import "Tailnet.h"
 #endif
@@ -44,6 +46,7 @@ static video_stats_t lastVideoStats;
 static NSLock* videoStatsLock;
 
 static SDL_AudioStream* audioStream;
+static atomic_bool audioMuted;
 static OPUS_MULTISTREAM_CONFIGURATION audioConfig;
 static void* audioBuffer;
 static int audioFrameSize;
@@ -305,6 +308,10 @@ void ArDecodeAndPlaySample(char* sampleData, int sampleLength)
     decodeLen = opus_multistream_decode(opusDecoder, (unsigned char *)sampleData, sampleLength,
                                         (short*)audioBuffer, audioConfig.samplesPerFrame, 0);
     if (decodeLen > 0) {
+        if (atomic_load(&audioMuted)) {
+            SDL_memset(audioBuffer, 0, audioFrameSize);
+        }
+        
         // Provide backpressure on the queue to ensure too many frames don't build up
         // in SDL's audio queue.
         while (SDL_GetAudioStreamQueued(audioStream) / audioFrameSize > 10) {
@@ -373,6 +380,11 @@ void ClSetMotionEventState(uint16_t controllerNumber, uint8_t motionType, uint16
 void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t b)
 {
     [_callbacks setControllerLed:controllerNumber r:r g:g b:b];
+}
+
++ (void) setMuted:(BOOL)muted
+{
+    atomic_store(&audioMuted, muted);
 }
 
 -(void) terminate

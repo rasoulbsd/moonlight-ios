@@ -8,12 +8,16 @@
 
 #import "StreamConfiguration.h"
 #import "Connection.h"
+#import "VideoDecoderRenderer.h"
 
 @interface StreamManager : NSOperation
 
 - (id) initWithConfig:(StreamConfiguration*)config renderView:(UIView*)view connectionCallbacks:(id<ConnectionCallbacks>)callback;
 
 - (void) stopStream;
+
+// Exists once the host has started the stream. Only use it on the main thread.
+@property (nonatomic, readonly) VideoDecoderRenderer* renderer;
 
 - (NSString*) getStatsOverlayText;
 

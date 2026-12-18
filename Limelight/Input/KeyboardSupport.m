@@ -11,8 +11,10 @@
 
 NSString* const MLInputCaptureChangedNotification = @"MLInputCaptureChangedNotification";
 NSString* const MLInputQuitRequestedNotification = @"MLInputQuitRequestedNotification";
+NSString* const MLInputActionNotification = @"MLInputActionNotification";
 
 static NSString* const kMacShortcutsKey = @"ml.keyboard.macShortcuts";
+static NSString* const kSwappedKey = @"ml.keyboard.commandControlSwapped";
 
 // Win32 virtual key codes used by the shortcut translation
 enum {
@@ -175,6 +177,18 @@ static void MLReleaseCmd(void) {
 #endif
 }
 
++ (BOOL)streamRunning {
+    return sStreaming;
+}
+
++ (BOOL)commandControlSwapped {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kSwappedKey];
+}
+
++ (void)setCommandControlSwapped:(BOOL)swapped {
+    [[NSUserDefaults standardUserDefaults] setBool:swapped forKey:kSwappedKey];
+}
+
 + (BOOL)streamOwnsKeyboard {
     return sStreaming && sCaptured;
 }
@@ -295,7 +309,26 @@ static void MLReleaseCmd(void) {
     return [self handleUsage:key.keyCode down:down flags:key.modifierFlags];
 }
 
+// Undoes the swap in the iPad's settings, so the rest deals with the keys as labeled
+static void MLUnswapCommandControl(UIKeyboardHIDUsage* usage, UIKeyModifierFlags* flags) {
+    switch (*usage) {
+        case UIKeyboardHIDUsageKeyboardLeftControl: *usage = UIKeyboardHIDUsageKeyboardLeftGUI; break;
+        case UIKeyboardHIDUsageKeyboardLeftGUI: *usage = UIKeyboardHIDUsageKeyboardLeftControl; break;
+        case UIKeyboardHIDUsageKeyboardRightControl: *usage = UIKeyboardHIDUsageKeyboardRightGUI; break;
+        case UIKeyboardHIDUsageKeyboardRightGUI: *usage = UIKeyboardHIDUsageKeyboardRightControl; break;
+        default: break;
+    }
+    UIKeyModifierFlags both = UIKeyModifierControl | UIKeyModifierCommand;
+    UIKeyModifierFlags held = *flags & both;
+    if (held == UIKeyModifierControl || held == UIKeyModifierCommand) {
+        *flags ^= both;
+    }
+}
+
 + (BOOL)handleUsage:(UIKeyboardHIDUsage)usage down:(BOOL)down flags:(UIKeyModifierFlags)flags {
+    if (self.commandControlSwapped) {
+        MLUnswapCommandControl(&usage, &flags);
+    }
     NSNumber* usageKey = @(usage);
     const UIKeyModifierFlags hyper = UIKeyModifierControl | UIKeyModifierAlternate | UIKeyModifierShift;
 
@@ -314,6 +347,18 @@ static void MLReleaseCmd(void) {
             [[NSNotificationCenter defaultCenter] postNotificationName:MLInputQuitRequestedNotification object:nil];
         }
         return YES;
+    }
+    if (down && sStreaming && held == hyper) {
+        NSNumber* action = usage == UIKeyboardHIDUsageKeyboardS ? @(MLInputActionStatistics) :
+            usage == UIKeyboardHIDUsageKeyboardV ? @(MLInputActionTypeClipboard) :
+            usage == UIKeyboardHIDUsageKeyboardM ? @(MLInputActionTouchMode) : nil;
+        if (action != nil) {
+            [sConsumed addObject:usageKey];
+            // The keys of the combination must not mix with what the action does
+            [self releaseAllKeys];
+            [[NSNotificationCenter defaultCenter] postNotificationName:MLInputActionNotification object:action];
+            return YES;
+        }
     }
     if (!down && [sConsumed containsObject:usageKey]) {
         [sConsumed removeObject:usageKey];
@@ -549,12 +594,14 @@ static void MLReleaseCmd(void) {
     NSArray* specs = @[
         @[@" ", @(cmd)], @[@" ", @(cmd | UIKeyModifierShift)], @[@" ", @(cmd | UIKeyModifierAlternate)],
         @[@"\t", @(cmd)], @[@"\t", @(cmd | UIKeyModifierShift)],
+        @[@"\t", @(UIKeyModifierControl)], @[@"\t", @(UIKeyModifierControl | UIKeyModifierShift)], @[@" ", @(UIKeyModifierControl)],
         @[@"h", @(cmd)], @[@"m", @(cmd)], @[@"q", @(cmd)], @[@"q", @(cmd | UIKeyModifierControl)],
         @[@"f", @(cmd | UIKeyModifierControl)], @[@"d", @(cmd | UIKeyModifierAlternate)],
         @[@"3", @(cmd | UIKeyModifierShift)], @[@"4", @(cmd | UIKeyModifierShift)], @[@"5", @(cmd | UIKeyModifierShift)],
         @[UIKeyInputEscape, @(cmd | UIKeyModifierAlternate)],
         @[@".", @(cmd)], @[@"/", @(cmd)],
-        @[@"z", @(hyper)], @[@"q", @(hyper)], @[@"q", @(cmd | UIKeyModifierAlternate)],
+        @[@"z", @(hyper)], @[@"q", @(hyper)], @[@"q", @(cmd | UIKeyModifierAlternate)], @[@"q", @(UIKeyModifierControl | UIKeyModifierAlternate)],
+        @[@"s", @(hyper)], @[@"v", @(hyper)], @[@"m", @(hyper)],
     ];
     NSMutableArray<UIKeyCommand*>* commands = [NSMutableArray arrayWithCapacity:specs.count];
     for (NSArray* spec in specs) {

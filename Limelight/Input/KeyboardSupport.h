@@ -30,6 +30,7 @@ struct KeyEvent {
 + (void)streamEnded;
 // Whether a stream is running and has the keyboard
 + (BOOL)streamOwnsKeyboard;
++ (BOOL)streamRunning;
 // Tap a key (Win32 VK code) with modifiers on the host
 + (void)tapKey:(short)vk ctrl:(BOOL)ctrl alt:(BOOL)alt shift:(BOOL)shift win:(BOOL)win;
 // Release every key and mouse button this app holds down on the host
@@ -37,6 +38,10 @@ struct KeyEvent {
 
 // Mac shortcuts as Windows shortcuts (Cmd works as Ctrl, Cmd+Tab is Alt+Tab, ...)
 @property (class, nonatomic) BOOL macShortcuts;
+
+// iPadOS keeps Cmd+Tab and Cmd+Space to itself, but not Ctrl+Tab. If the user has
+// swapped the two keys in the iPad's settings, this swaps them back for the host.
+@property (class, nonatomic) BOOL commandControlSwapped;
 
 #if !TARGET_OS_TV
 // Key commands that claim system shortcuts (Cmd+Space, Cmd+Tab, ...) while captured
@@ -48,3 +53,12 @@ struct KeyEvent {
 
 extern NSString* const MLInputCaptureChangedNotification;
 extern NSString* const MLInputQuitRequestedNotification;
+// The object is an NSNumber with an MLInputAction
+extern NSString* const MLInputActionNotification;
+
+typedef NS_ENUM(NSInteger, MLInputAction) {
+    // Ctrl+Option+Shift with S, V or M, as in Moonlight for PC
+    MLInputActionStatistics,
+    MLInputActionTypeClipboard,
+    MLInputActionTouchMode,
+};

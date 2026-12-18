@@ -272,7 +272,10 @@ static void liLogMessage(const char* format, ...)
 
 #if !TARGET_OS_TV
 - (void)sceneWillEnterForeground:(UIScene *)scene {
-    [MLTailnet returnedFromBackground];
+    // A running stream kept the app awake, and is using the connection
+    if (![KeyboardSupport streamRunning]) {
+        [MLTailnet returnedFromBackground];
+    }
 }
 #endif
 

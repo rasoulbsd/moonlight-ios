@@ -37,6 +37,8 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
     
     CADisplayLink* _displayLink;
     BOOL framePacing;
+    dispatch_source_t _backgroundTimer;
+    BOOL _needsFullPicture;
 }
 
 - (void)reinitializeDisplayLayer
@@ -69,6 +71,9 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
     else {
         [_view.layer addSublayer:displayLayer];
     }
+#if !TARGET_OS_TV
+    _pictureInPicture.layer = displayLayer;
+#endif
     
     if (formatDesc != nil) {
         CFRelease(formatDesc);
@@ -85,6 +90,9 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
     framePacing = useFramePacing;
     
     parameterSetBuffers = [[NSMutableArray alloc] init];
+#if !TARGET_OS_TV
+    _pictureInPicture = [[MLPictureInPicture alloc] init];
+#endif
     
     [self reinitializeDisplayLayer];
     
@@ -128,13 +136,68 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
 // TODO: Refactor this
 int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
 
+- (void)setOutput:(MLVideoOutput)output
+{
+    if (output == _output) {
+        return;
+    }
+    Log(LOG_I, @"Video output: %d", (int)output);
+    if (_output == MLVideoOutputNone) {
+        // Everything since then was thrown away, so start over with a full picture
+        _needsFullPicture = YES;
+    }
+    _output = output;
+
+    if (_backgroundTimer != nil) {
+        dispatch_source_cancel(_backgroundTimer);
+        _backgroundTimer = nil;
+    }
+    if (output != MLVideoOutputScreen) {
+        // The display link stops in the background
+        uint64_t interval = NSEC_PER_SEC / MAX(30, frameRate) / 2;
+        _backgroundTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+        dispatch_source_set_timer(_backgroundTimer, DISPATCH_TIME_NOW, interval, interval / 4);
+        __weak typeof(self) weakSelf = self;
+        dispatch_source_set_event_handler(_backgroundTimer, ^{
+            [weakSelf takeFramesInBackground];
+        });
+        dispatch_resume(_backgroundTimer);
+    }
+}
+
+- (void)takeFramesInBackground
+{
+    VIDEO_FRAME_HANDLE handle;
+    PDECODE_UNIT du;
+    while (LiPollNextVideoFrame(&handle, &du)) {
+        LiCompleteVideoFrame(handle, _output == MLVideoOutputNone ? DR_OK : [self submitFrame:du]);
+    }
+}
+
+- (int)submitFrame:(PDECODE_UNIT)du
+{
+    if (_needsFullPicture) {
+        _needsFullPicture = NO;
+        [displayLayer flush];
+        if (du->frameType != FRAME_TYPE_IDR) {
+            return DR_NEED_IDR;
+        }
+    }
+    return DrSubmitDecodeUnit(du);
+}
+
 - (void)displayLinkCallback:(CADisplayLink *)sender
 {
+    if (_output != MLVideoOutputScreen) {
+        [self takeFramesInBackground];
+        return;
+    }
+    
     VIDEO_FRAME_HANDLE handle;
     PDECODE_UNIT du;
     
     while (LiPollNextVideoFrame(&handle, &du)) {
-        LiCompleteVideoFrame(handle, DrSubmitDecodeUnit(du));
+        LiCompleteVideoFrame(handle, [self submitFrame:du]);
         
         if (framePacing) {
             // Calculate the actual display refresh rate
@@ -161,13 +224,25 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
     // This also ensures no callback can run after we return. LiStopConnection() is
     // always called on a background queue, so the main thread is never waiting on us.
     if ([NSThread isMainThread]) {
-        [_displayLink invalidate];
+        [self stopOnMainThread];
     }
     else {
         dispatch_sync(dispatch_get_main_queue(), ^{
-            [self->_displayLink invalidate];
+            [self stopOnMainThread];
         });
     }
+}
+
+- (void)stopOnMainThread
+{
+    [_displayLink invalidate];
+    if (_backgroundTimer != nil) {
+        dispatch_source_cancel(_backgroundTimer);
+        _backgroundTimer = nil;
+    }
+#if !TARGET_OS_TV
+    _pictureInPicture.layer = nil;
+#endif
 }
 
 #define NALU_START_PREFIX_SIZE 3

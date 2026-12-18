@@ -9,10 +9,28 @@
 @import AVFoundation;
 
 #import "ConnectionCallbacks.h"
+#import "PictureInPicture.h"
 
 #include "Limelight.h"
 
+// What happens with the video while another app is in front
+typedef NS_ENUM(NSInteger, MLVideoOutput) {
+    // Drawn on the screen
+    MLVideoOutputScreen,
+    // Drawn in the Picture in Picture window, in the background
+    MLVideoOutputWindow,
+    // Received and thrown away, to keep the connection without using the decoder,
+    // which iOS doesn't allow in the background
+    MLVideoOutputNone,
+};
+
 @interface VideoDecoderRenderer : NSObject
+
+// Only use this on the main thread
+@property (nonatomic) MLVideoOutput output;
+#if !TARGET_OS_TV
+@property (nonatomic, readonly) MLPictureInPicture* pictureInPicture;
+#endif
 
 - (id)initWithView:(UIView*)view callbacks:(id<ConnectionCallbacks>)callbacks useFramePacing:(BOOL)useFramePacing;
 

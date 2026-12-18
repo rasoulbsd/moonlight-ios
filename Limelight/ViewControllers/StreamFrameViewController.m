@@ -18,6 +18,8 @@
 #if !TARGET_OS_TV
 #import "SettingsViewController.h"
 #import "DeviceStatusView.h"
+#import "PictureInPicture.h"
+#import "Tailnet.h"
 #endif
 #import "../Utility/MLTheme.h"
 
@@ -69,6 +71,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     MLStreamMenu *_streamMenu;
     MLDeviceStatusView *_statusView;
     BOOL _settingsOpen;
+    BOOL _connected;
+    BOOL _inBackground;
+    BOOL _lostInBackground;
     NSString *_connectedWith;
 #endif
 }
@@ -127,6 +132,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     
     // A new stream starts with the keyboard and mouse captured
     [KeyboardSupport resetForNewStream];
+    [Connection setMuted:NO];
     
     _controllerSupport = [[ControllerSupport alloc] initWithConfig:self.streamConfig delegate:self];
     _inactivityTimer = nil;
@@ -215,6 +221,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [[NSNotificationCenter defaultCenter] addObserver: self
                                              selector: @selector(guidedAccessChanged:)
                                                  name: UIAccessibilityGuidedAccessStatusDidChangeNotification
+                                               object: nil];
+    
+    [[NSNotificationCenter defaultCenter] addObserver: self
+                                             selector: @selector(inputAction:)
+                                                 name: MLInputActionNotification
                                                object: nil];
 #endif
 
@@ -458,6 +469,12 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     }
     
 #if !TARGET_OS_TV
+    // Moonlight on a PC doesn't mind losing the focus, and neither do we, unless the
+    // user wants to
+    if (MLAppSwitching.mode != MLAppSwitchModeEnd) {
+        return;
+    }
+    
     // Terminate the stream if the app is inactive for 60 seconds
     Log(LOG_I, @"Starting inactivity termination timer");
     _inactivityTimer = [NSTimer scheduledTimerWithTimeInterval:60
@@ -477,6 +494,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 }
 
 - (void)applicationDidBecomeActive:(NSNotification *)notification {
+#if !TARGET_OS_TV
+    [self returnFromBackground];
+#endif
+    
     // Stop the background timer, since we're foregrounded again
     if (_inactivityTimer != nil) {
         Log(LOG_I, @"Stopping inactivity timer after becoming active again");
@@ -487,6 +508,13 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 
 // This fires when the home button is pressed
 - (void)applicationDidEnterBackground:(UIApplication *)application {
+#if !TARGET_OS_TV
+    if (_connected && MLAppSwitching.mode != MLAppSwitchModeEnd) {
+        [self continueInBackground];
+        return;
+    }
+#endif
+    
     Log(LOG_I, @"Terminating stream immediately for backgrounding");
 
     if (_inactivityTimer != nil) {
@@ -498,6 +526,95 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 }
 
 #if !TARGET_OS_TV
+// The sound keeps us running in the background, so the connection stays up
+- (void)continueInBackground {
+    Log(LOG_I, @"Keeping the stream in the background");
+    _inBackground = YES;
+    [Connection setMuted:MLAppSwitching.mutes];
+    [self updateBackgroundVideo];
+}
+
+- (void)updateBackgroundVideo {
+    if (!_inBackground) {
+        return;
+    }
+    BOOL window = _streamMan.renderer.pictureInPicture.active;
+    _streamMan.renderer.output = window ? MLVideoOutputWindow : MLVideoOutputNone;
+    
+    // Nobody sees it without the window, so don't use the battery and data forever
+    [_inactivityTimer invalidate];
+    _inactivityTimer = nil;
+    NSInteger minutes = MLAppSwitching.minutes;
+    if (!window && minutes > 0) {
+        _inactivityTimer = [NSTimer scheduledTimerWithTimeInterval:minutes * 60
+                                                            target:self
+                                                          selector:@selector(inactiveTimerExpired:)
+                                                          userInfo:nil
+                                                           repeats:NO];
+    }
+}
+
+- (void)returnFromBackground {
+    if (!_inBackground) {
+        return;
+    }
+    Log(LOG_I, @"Back from the background");
+    _inBackground = NO;
+    [Connection setMuted:NO];
+    _streamMan.renderer.output = MLVideoOutputScreen;
+    [_streamMan.renderer.pictureInPicture stop];
+    
+    if (_lostInBackground) {
+        // Connect again without asking
+        _lostInBackground = NO;
+        [MLTailnet returnedFromBackground];
+        [self reconnect];
+        return;
+    }
+    if (self.presentedViewController == nil) {
+        [_streamView becomeFirstResponder];
+    }
+    [self setNeedsUpdateOfPrefersPointerLocked];
+}
+
+- (void)updatePictureInPicture {
+    MLPictureInPicture* pictureInPicture = _streamMan.renderer.pictureInPicture;
+    pictureInPicture.automatic = MLAppSwitching.mode == MLAppSwitchModeWindow;
+    __weak typeof(self) weakSelf = self;
+    pictureInPicture.changed = ^(BOOL active) {
+        [weakSelf updateBackgroundVideo];
+    };
+}
+
+- (void)inputAction:(NSNotification *)notification {
+    DataManager* dataMan = [[DataManager alloc] init];
+    TemporarySettings* settings = [dataMan getSettings];
+    switch ((MLInputAction)[notification.object integerValue]) {
+        case MLInputActionStatistics:
+            settings.statsOverlay = !settings.statsOverlay;
+            [dataMan saveSettings:settings];
+            [self applyLiveSettings];
+            break;
+        case MLInputActionTouchMode:
+            [self toggleTouchMode];
+            break;
+        case MLInputActionTypeClipboard:
+            [self typeClipboard];
+            break;
+    }
+}
+
+// Types this device's clipboard on the host, so it works in any program there
+- (void)typeClipboard {
+    NSString* text = [[UIPasteboard generalPasteboard].string stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
+    if (text.length == 0) {
+        [self showInputHint:@"There's no text on the clipboard" symbol:@"doc.on.clipboard"];
+        return;
+    }
+    const char* utf8 = text.UTF8String;
+    LiSendUtf8TextEvent(utf8, (unsigned int)strlen(utf8));
+}
+
 - (void)edgeSwiped:(UIScreenEdgePanGestureRecognizer*)gesture {
     // Wait for a deliberate swipe, so a tap or short drag near the edge of
     // the screen (like on a dock at the side of the host's desktop) doesn't
@@ -547,6 +664,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         }
         [self addStreamMenu];
         [self updateStatusView];
+        self->_connected = YES;
+        [self updatePictureInPicture];
 #endif
         
         [self setStatsOverlayVisible:self->_settings.statsOverlay];
@@ -563,6 +682,12 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         // Allow the display to go to sleep now
         [UIApplication sharedApplication].idleTimerDisabled = NO;
 #if !TARGET_OS_TV
+        if (self->_inBackground && errorCode != ML_ERROR_GRACEFUL_TERMINATION) {
+            // Nobody is there to read a message: connect again on return
+            self->_lostInBackground = YES;
+            [self->_streamMan.renderer.pictureInPicture stop];
+            return;
+        }
         [self closeStreamSettings];
 #endif
         
@@ -928,6 +1053,17 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
             [weakSelf showLockHint];
         }]];
     }
+    if (_streamMan.renderer.pictureInPicture != nil && [MLPictureInPicture supported]) {
+        [items addObject:[MLStreamMenuItem itemWithTitle:@"Small window" symbol:@"pip.enter" handler:^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf != nil) {
+                [strongSelf->_streamMan.renderer.pictureInPicture start];
+            }
+        }]];
+    }
+    [items addObject:[MLStreamMenuItem itemWithTitle:@"Type clipboard" symbol:@"doc.on.clipboard" handler:^{
+        [weakSelf typeClipboard];
+    }]];
     [items addObject:[MLStreamMenuItem itemWithTitle:@"Start menu" symbol:@"square.grid.2x2" handler:^{
         [KeyboardSupport tapKey:0x5B ctrl:NO alt:NO shift:NO win:NO];
     }]];
@@ -999,6 +1135,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     }
     [self setStatsOverlayVisible:settings.statsOverlay];
     [self updateStatusView];
+    [self updatePictureInPicture];
     [self setNeedsUpdateOfHomeIndicatorAutoHidden];
 }
 

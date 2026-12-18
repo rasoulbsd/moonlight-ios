@@ -31,4 +31,7 @@ typedef struct {
 -(BOOL) getVideoStats:(video_stats_t*)stats;
 -(NSString*) getActiveCodecName;
 
+// Keeps playing silence, so iOS lets a stream go on in the background
++ (void) setMuted:(BOOL)muted;
+
 @end
