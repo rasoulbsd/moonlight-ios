@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sunward support</title>
+<meta name="description" content="Set up Sunward, fix common problems, and contact the developer.">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="./"><img src="icon.png" alt="">Sunward</a>
+<nav><a href="support.html">Support</a><a href="privacy.html">Privacy</a><a href="https://github.com/rasoulbsd/sunward-ios/tree/redesign">Source code</a></nav>
+</header>
+<main>
+<h1>Support</h1>
+<h2>Set up</h2>
+<ol>
+<li>Install <a href="https://github.com/LizardByte/Sunshine/releases">Sunshine</a> on your PC and open its settings page at <code>https://localhost:47990</code>.</li>
+<li>Open Sunward on the same network and allow local network access when asked. Your PC appears by itself. If it doesn't, tap Add PC and enter its IP address.</li>
+<li>Tap the PC. Sunward shows a PIN: enter it on the PIN page in Sunshine.</li>
+<li>Tap an app, or Desktop, to start streaming.</li>
+</ol>
+<h2>End the stream</h2>
+<p>Swipe in from the left edge of the screen, or press Ctrl+Option+Shift+Q on a keyboard.</p>
+<h2>Keyboard and trackpad on iPad</h2>
+<div class="table"><table>
+<tr><th>Ctrl+Option+Shift+Z</th><td>Releases the mouse and keyboard to the iPad, or captures them again</td></tr>
+<tr><th>Ctrl+Option+Shift+Q</th><td>Ends the stream</td></tr>
+</table></div>
+<p>Gestures and Mac shortcuts are in Settings, under Trackpad &amp; Keyboard. iPadOS keeps some shortcuts and gestures for itself, and no app can take those over.</p>
+<h2>Common problems</h2>
+<ul>
+<li><strong>The PC doesn't appear.</strong> Check that Sunward is turned on in iOS Settings, Privacy &amp; Security, Local Network, and that both devices are on the same network.</li>
+<li><strong>It can't connect.</strong> Check that Sunshine is running and that the PC's firewall allows it.</li>
+<li><strong>Away from home.</strong> Use a VPN such as Tailscale or WireGuard on both devices, and add the PC by its VPN address.</li>
+<li><strong>The picture stutters.</strong> Lower the bitrate or resolution in Settings, and connect the PC by cable if you can.</li>
+</ul>
+<h2>Contact</h2>
+<p>Report a problem or ask a question on the <a href="https://github.com/rasoulbsd/sunward-ios/issues">Sunward issues page</a>. Include your device, its iOS version and what you were doing. Issues are public, so leave out IP addresses and other private details.</p>
+</main>
+<footer>Sunward is free software under the <a href="https://github.com/rasoulbsd/sunward-ios/blob/redesign/LICENSE.txt">GNU GPL v3</a>, based on <a href="https://github.com/moonlight-stream/moonlight-ios">Moonlight for iOS</a>. It is an independent project, not affiliated with or endorsed by Moonlight, LizardByte or NVIDIA.</footer>
+</body>
+</html>
