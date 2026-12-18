@@ -8,7 +8,7 @@ Sunward is a client for iPhone and iPad that connects to a [Sunshine](https://gi
 - MacBook-style trackpad mode: tap and two-finger click, scrolling with momentum, pinch to zoom, three- and four-finger swipes, all configurable in Settings → Trackpad & Keyboard
 - iPad with Magic Keyboard: the mouse and keyboard stay locked into the stream
   - Ctrl+Option+Shift+Z releases them to the iPad and captures them again
-  - Ctrl+Option+Shift+Q ends the stream
+  - Cmd+Option+Q (or Ctrl+Option+Shift+Q) ends the stream
 - Built-in Tailscale: reach your PC from anywhere without the Tailscale app (Settings → Tailscale)
 - A round menu during the stream for the keyboard, Windows shortcuts and stream settings
 - Pictures in the shape and resolution of your screen

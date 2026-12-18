@@ -160,6 +160,14 @@
 
     UIScreen* screen = window.windowScene.screen ?: window.screen ?: [UIScreen mainScreen];
     CGRect bounds = window != nil ? window.bounds : screen.bounds;
+#if !TARGET_OS_TV
+    if ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+        // On iPad we can be in a window of any size. Use the whole display: the host only
+        // offers sizes of real displays, and the window can be made full screen later.
+        CGSize display = screen.bounds.size;
+        bounds = CGRectMake(0, 0, MAX(display.width, display.height), MIN(display.width, display.height));
+    }
+#endif
 
     CGFloat width = bounds.size.width;
     if (safeArea && window != nil) {

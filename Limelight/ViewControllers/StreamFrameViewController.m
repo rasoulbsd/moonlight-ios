@@ -17,6 +17,7 @@
 #import "../Utility/DisplayOptions.h"
 #if !TARGET_OS_TV
 #import "SettingsViewController.h"
+#import "DeviceStatusView.h"
 #endif
 #import "../Utility/MLTheme.h"
 
@@ -66,6 +67,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     UIScreenEdgePanGestureRecognizer *_exitSwipeRecognizer;
     UIView *_inputHintView;
     MLStreamMenu *_streamMenu;
+    MLDeviceStatusView *_statusView;
     BOOL _settingsOpen;
     NSString *_connectedWith;
 #endif
@@ -241,9 +243,22 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [self.view addSubview:_tipLabel];
 }
 
+// Where the stream goes: everything, or what's below the pinned device status
+- (CGRect)streamArea {
+    CGRect area = self.view.bounds;
+#if !TARGET_OS_TV
+    if (_statusView.mode == MLDeviceStatusModePinned) {
+        CGFloat top = self.view.safeAreaInsets.top + [MLDeviceStatusView pinnedHeight];
+        area.origin.y += top;
+        area.size.height -= top;
+    }
+#endif
+    return area;
+}
+
 // Touchscreen mode: put the stream inside a scroll view that zooms it
 - (void)addScrollView {
-    _scrollView = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+    _scrollView = [[UIScrollView alloc] initWithFrame:[self streamArea]];
 #if !TARGET_OS_TV
     [_scrollView.panGestureRecognizer setMinimumNumberOfTouches:2];
 #endif
@@ -274,20 +289,21 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     // folding and unfolding a foldable like iPhone Duo), so keep the stream
     // filling it. The StreamView will adapt the video and on-screen controls.
     CGRect bounds = self.view.bounds;
+    CGRect area = [self streamArea];
     if (_scrollView != nil) {
-        if (!CGRectEqualToRect(_scrollView.frame, bounds)) {
+        if (!CGRectEqualToRect(_scrollView.frame, area)) {
             [_scrollView setZoomScale:1.0f animated:NO];
-            _scrollView.frame = bounds;
-            _streamView.frame = bounds;
-            _scrollView.contentSize = bounds.size;
+            _scrollView.frame = area;
+            _streamView.frame = _scrollView.bounds;
+            _scrollView.contentSize = area.size;
         }
     }
     else {
         // Trackpad mode can zoom the stream with a transform, so lay it out with
         // bounds and center (frame is undefined for transformed views) and drop
         // the zoom if our size changes.
-        CGRect localBounds = CGRectMake(0, 0, bounds.size.width, bounds.size.height);
-        CGPoint center = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
+        CGRect localBounds = CGRectMake(0, 0, area.size.width, area.size.height);
+        CGPoint center = CGPointMake(CGRectGetMidX(area), CGRectGetMidY(area));
         if (!CGRectEqualToRect(_streamView.bounds, localBounds) || !CGPointEqualToPoint(_streamView.center, center)) {
             _streamView.transform = CGAffineTransformIdentity;
             _streamView.bounds = localBounds;
@@ -301,6 +317,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     if (_overlayView != nil) {
         _overlayView.center = CGPointMake(bounds.size.width / 2, _overlayView.frame.size.height / 2);
     }
+#if !TARGET_OS_TV
+    [_statusView refresh];
+#endif
 }
 
 - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
@@ -508,17 +527,26 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         
 #if !TARGET_OS_TV
         if ([self hasHardwareInput]) {
-            [self showInputHint:@"⌃⌥⇧Z releases the mouse and keyboard · ⌃⌥⇧Q ends the stream"
+            [self showInputHint:@"⌃⌥⇧Z releases the mouse and keyboard · ⌘⌥Q ends the stream"
                          symbol:@"keyboard"];
             
             __weak typeof(self) weakSelf = self;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                if (MLStreamMenu.remindsToLock && [KeyboardSupport streamOwnsKeyboard]) {
+                if (![KeyboardSupport streamOwnsKeyboard]) {
+                    return;
+                }
+                if ([weakSelf isInSmallWindow]) {
+                    // iPadOS only lets us lock the pointer in full screen
+                    [weakSelf showInputHint:@"Make Sunward full screen, so the mouse stays in and the picture is bigger"
+                                     symbol:@"arrow.up.left.and.arrow.down.right" duration:6];
+                }
+                else if (MLStreamMenu.remindsToLock) {
                     [weakSelf showLockHint];
                 }
             });
         }
         [self addStreamMenu];
+        [self updateStatusView];
 #endif
         
         [self setStatsOverlayVisible:self->_settings.statsOverlay];
@@ -828,6 +856,12 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     return [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad && !UIAccessibilityIsGuidedAccessEnabled();
 }
 
+- (BOOL)isInSmallWindow {
+    UIWindow* window = self.view.window;
+    CGSize display = window.windowScene.screen.bounds.size;
+    return window != nil && window.bounds.size.width * window.bounds.size.height < 0.95 * display.width * display.height;
+}
+
 - (void)showLockHint {
     if ([self canLockDevice]) {
         [self showInputHint:@"iPad not locked · Triple-click the top button to lock it to this stream"
@@ -885,6 +919,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     }]];
     [items addObject:[MLStreamMenuItem itemWithTitle:@"Picture fit" symbol:[MLDisplayOptions symbolForScalingMode:_streamView.videoScalingMode] handler:^{
         [weakSelf nextScalingMode];
+    }]];
+    [items addObject:[MLStreamMenuItem itemWithTitle:@"Status" symbol:@"battery.75percent" handler:^{
+        [weakSelf nextStatusMode];
     }]];
     if ([self canLockDevice]) {
         [items addObject:[MLStreamMenuItem itemWithTitle:@"Lock iPad" symbol:@"lock" handler:^{
@@ -961,7 +998,40 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         _streamView.videoScalingMode = (int)settings.videoScalingMode;
     }
     [self setStatsOverlayVisible:settings.statsOverlay];
+    [self updateStatusView];
     [self setNeedsUpdateOfHomeIndicatorAutoHidden];
+}
+
+// Shows this device's clock, battery and connection the way the user wants it
+- (void)updateStatusView {
+    MLDeviceStatusMode mode = MLDeviceStatusView.preferredMode;
+    if (_statusView.mode == mode && (_statusView != nil || mode == MLDeviceStatusModeOff)) {
+        [_statusView refresh];
+        return;
+    }
+    [_statusView removeFromSuperview];
+    _statusView = nil;
+    if (mode != MLDeviceStatusModeOff) {
+        _statusView = [[MLDeviceStatusView alloc] initWithMode:mode];
+        // Below the round menu, so its button can always be reached
+        if (_streamMenu != nil) {
+            [self.view insertSubview:_statusView belowSubview:_streamMenu];
+        }
+        else {
+            [self.view addSubview:_statusView];
+        }
+        if (_statusView.dragRecognizer != nil) {
+            [_exitSwipeRecognizer requireGestureRecognizerToFail:_statusView.dragRecognizer];
+        }
+    }
+    // A pinned status makes room for itself
+    [self.view setNeedsLayout];
+}
+
+- (void)nextStatusMode {
+    MLDeviceStatusView.preferredMode = (MLDeviceStatusMode)((MLDeviceStatusView.preferredMode + 1) % MLDeviceStatusModeCount);
+    [self updateStatusView];
+    [self showInputHint:[@"Device status · " stringByAppendingString:[MLDeviceStatusView nameForMode:MLDeviceStatusView.preferredMode]] symbol:@"battery.75percent"];
 }
 
 - (void)showStreamSettings {

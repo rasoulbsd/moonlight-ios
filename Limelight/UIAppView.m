@@ -23,6 +23,7 @@ static const float REFRESH_CYCLE = 1.0f;
     CAGradientLayer* _placeholderGradient;
     UIImageView* _placeholderIcon;
     UIView* _runningBadge;
+    UIView* _nameShade;
 #endif
 }
 
@@ -167,6 +168,8 @@ static UIImage* noImage;
     _placeholderGradient = nil;
     [_placeholderIcon removeFromSuperview];
     _placeholderIcon = nil;
+    [_nameShade removeFromSuperview];
+    _nameShade = nil;
     [_runningBadge removeFromSuperview];
     _runningBadge = nil;
     self.layer.borderColor = MLBorderColor().CGColor;
@@ -235,6 +238,9 @@ static UIImage* noImage;
         [_appLabel setAdjustsFontSizeToFitWidth:YES];
         [_appLabel setMinimumScaleFactor:0.7];
     }
+    else {
+        [self addNameOverPicture];
+    }
 
     CGSize frameSize = _appImage.frame.size;
     CGFloat padding = 12.f;
@@ -295,6 +301,34 @@ static UIImage* noImage;
 }
 
 #if !TARGET_OS_TV
+// Pictures can look alike, so every tile has its name at the bottom, on a shade that
+// keeps it readable
+- (void) addNameOverPicture {
+    CGSize size = _appImage.frame.size;
+    CGFloat height = size.height * 0.42;
+    _nameShade = [[UIView alloc] initWithFrame:CGRectMake(0, size.height - height, size.width, height)];
+    _nameShade.userInteractionEnabled = NO;
+    CAGradientLayer* shade = [CAGradientLayer layer];
+    shade.frame = _nameShade.bounds;
+    shade.colors = @[(id)[UIColor clearColor].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.55].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.85].CGColor];
+    shade.locations = @[@0, @0.45, @1];
+    [_nameShade.layer addSublayer:shade];
+
+    UILabel* name = [[UILabel alloc] init];
+    name.text = _app.name;
+    name.textColor = [UIColor whiteColor];
+    name.font = MLRoundedFont(15, UIFontWeightSemibold);
+    name.textAlignment = NSTextAlignmentCenter;
+    name.numberOfLines = 2;
+    name.lineBreakMode = NSLineBreakByTruncatingTail;
+    CGFloat padding = 8;
+    CGSize fit = [name sizeThatFits:CGSizeMake(size.width - 2 * padding, CGFLOAT_MAX)];
+    CGFloat nameHeight = MIN(fit.height, height - padding);
+    name.frame = CGRectMake(padding, height - padding - nameHeight, size.width - 2 * padding, nameHeight);
+    [_nameShade addSubview:name];
+    [self addSubview:_nameShade];
+}
+
 - (UIView*) makeRunningBadge {
     UILabel* label = [[UILabel alloc] init];
     label.text = @"RUNNING";

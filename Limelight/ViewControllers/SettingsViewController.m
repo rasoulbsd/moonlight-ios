@@ -12,6 +12,7 @@
 #import "RelativeTouchHandler.h"
 #import "KeyboardSupport.h"
 #import "StreamMenu.h"
+#import "DeviceStatusView.h"
 #import "TemporarySettings.h"
 #import "DataManager.h"
 #import "Utils.h"
@@ -271,7 +272,7 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
         case MLTrackpadSectionFourFinger:
             return @"Desktop and window shortcuts are sent as Windows keyboard shortcuts.";
         case MLTrackpadSectionKeyboard:
-            return @"Cmd works as Ctrl. Cmd+Tab is Alt+Tab, Cmd+Space is Windows search, Cmd+Q is Alt+F4, Cmd+← and → go to the line start and end, Option+← and → move by word, Cmd+Shift+4 is Snipping Tool, Ctrl+← and → switch desktops.\n\nDuring a stream the mouse and keyboard stay in the stream. Ctrl+Option+Shift+Z releases them and captures them again, Ctrl+Option+Shift+Q ends the stream.";
+            return @"Cmd works as Ctrl. Cmd+Tab is Alt+Tab, Cmd+Space is Windows search, Cmd+Q is Alt+F4, Cmd+← and → go to the line start and end, Option+← and → move by word, Cmd+Shift+4 is Snipping Tool, Ctrl+← and → switch desktops.\n\nDuring a stream the mouse and keyboard stay in the stream. Ctrl+Option+Shift+Z releases them and captures them again, Cmd+Option+Q or Ctrl+Option+Shift+Q ends the stream.";
         default:
             return nil;
     }
@@ -888,6 +889,7 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
         ]],
     ]];
     MLSettingsSection* controlSection = [self sectionWithTitle:@"Control" footer:nil rows:control];
+    [sections addObject:[self statusSection]];
     
     if (_reconnect != nil) {
         // During a stream, what applies right away comes first
@@ -923,6 +925,44 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
     picker.details = details;
     picker.footer = footer;
     [self.navigationController pushViewController:picker animated:YES];
+}
+
+- (MLSettingsSection*)statusSection {
+    __weak typeof(self) weakSelf = self;
+    BOOL iPad = [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad;
+    NSString* device = iPad ? @"iPad" : @"iPhone";
+    MLDeviceStatusMode mode = MLDeviceStatusView.preferredMode;
+    NSMutableArray<MLSettingsRow*>* rows = [NSMutableArray array];
+    [rows addObject:[self pageWithTitle:@"Show during a stream" symbol:iPad ? @"ipad.landscape" : @"iphone.landscape" color:0x7C3AED value:[MLDeviceStatusView nameForMode:mode] tapped:^{ [weakSelf showStatusModes]; }]];
+    if (mode != MLDeviceStatusModeOff) {
+        [rows addObject:[self switchWithTitle:@"Clock" detail:nil symbol:@"clock" color:0x4F46E5 on:MLDeviceStatusView.showsClock switched:^(BOOL on) {
+            MLDeviceStatusView.showsClock = on;
+            [weakSelf save];
+        }]];
+        [rows addObject:[self switchWithTitle:@"Battery" detail:nil symbol:@"battery.100percent" color:0x16A34A on:MLDeviceStatusView.showsBattery switched:^(BOOL on) {
+            MLDeviceStatusView.showsBattery = on;
+            [weakSelf save];
+        }]];
+        [rows addObject:[self switchWithTitle:@"Wi-Fi or cellular" detail:nil symbol:@"wifi" color:0x2563EB on:MLDeviceStatusView.showsConnection switched:^(BOOL on) {
+            MLDeviceStatusView.showsConnection = on;
+            [weakSelf save];
+        }]];
+        [rows addObject:[self switchWithTitle:@"Delay to the PC" detail:nil symbol:@"timer" color:0xEA580C on:MLDeviceStatusView.showsDelay switched:^(BOOL on) {
+            MLDeviceStatusView.showsDelay = on;
+            [weakSelf save];
+        }]];
+    }
+    return [self sectionWithTitle:[device stringByAppendingString:@" status"] footer:@"The round menu can switch this too." rows:rows];
+}
+
+- (void)showStatusModes {
+    [self showChoices:@"Show during a stream"
+              options:@[[MLDeviceStatusView nameForMode:MLDeviceStatusModeOff], [MLDeviceStatusView nameForMode:MLDeviceStatusModePinned], [MLDeviceStatusView nameForMode:MLDeviceStatusModeFloating]]
+              details:@[@"Only the PC's picture", @"A thin strip above the picture, which gets slightly smaller to make room", @"A small pill over the picture. Drag it anywhere."]
+               footer:nil selected:MLDeviceStatusView.preferredMode handler:^(NSInteger choice) {
+        MLDeviceStatusView.preferredMode = (MLDeviceStatusMode)choice;
+        [self save];
+    }];
 }
 
 - (NSString*)tailscaleStatus {

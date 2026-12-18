@@ -300,9 +300,11 @@ static void MLReleaseCmd(void) {
     const UIKeyModifierFlags hyper = UIKeyModifierControl | UIKeyModifierAlternate | UIKeyModifierShift;
 
     // Ctrl+Option+Shift+Z releases or captures the keyboard and mouse,
-    // Ctrl+Option+Shift+Q ends the stream (as in Moonlight for PC)
-    if (down && (flags & (hyper | UIKeyModifierCommand)) == hyper &&
-        (usage == UIKeyboardHIDUsageKeyboardZ || usage == UIKeyboardHIDUsageKeyboardQ)) {
+    // Ctrl+Option+Shift+Q ends the stream (as in Moonlight for PC),
+    // and so does Cmd+Option+Q, which is easier to press
+    UIKeyModifierFlags held = flags & (hyper | UIKeyModifierCommand);
+    if (down && ((held == hyper && (usage == UIKeyboardHIDUsageKeyboardZ || usage == UIKeyboardHIDUsageKeyboardQ)) ||
+                 (held == (UIKeyModifierCommand | UIKeyModifierAlternate) && usage == UIKeyboardHIDUsageKeyboardQ))) {
         [sConsumed addObject:usageKey];
         if (usage == UIKeyboardHIDUsageKeyboardZ) {
             [self setInputCaptured:!sCaptured];
@@ -552,7 +554,7 @@ static void MLReleaseCmd(void) {
         @[@"3", @(cmd | UIKeyModifierShift)], @[@"4", @(cmd | UIKeyModifierShift)], @[@"5", @(cmd | UIKeyModifierShift)],
         @[UIKeyInputEscape, @(cmd | UIKeyModifierAlternate)],
         @[@".", @(cmd)], @[@"/", @(cmd)],
-        @[@"z", @(hyper)], @[@"q", @(hyper)],
+        @[@"z", @(hyper)], @[@"q", @(hyper)], @[@"q", @(cmd | UIKeyModifierAlternate)],
     ];
     NSMutableArray<UIKeyCommand*>* commands = [NSMutableArray arrayWithCapacity:specs.count];
     for (NSArray* spec in specs) {

@@ -111,6 +111,7 @@
 		A1E0C0DE2F0000080053554E /* DisplayOptions.m in Sources */ = {isa = PBXBuildFile; fileRef = A1E0C0DE2F0000070053554E /* DisplayOptions.m */; };
 		A1E0C0DE2F0000140053554E /* Tailnet.m in Sources */ = {isa = PBXBuildFile; fileRef = A1E0C0DE2F0000130053554E /* Tailnet.m */; };
 		A1E0C0DE2F0000170053554E /* TailnetViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A1E0C0DE2F0000160053554E /* TailnetViewController.m */; };
+		A1E0C0DE2F0000200053554E /* DeviceStatusView.m in Sources */ = {isa = PBXBuildFile; fileRef = A1E0C0DE2F0000190053554E /* DeviceStatusView.m */; };
 		A1E0C0DE2F0000050053554E /* StreamMenu.m in Sources */ = {isa = PBXBuildFile; fileRef = A1E0C0DE2F0000040053554E /* StreamMenu.m */; };
 		FB4A23B81A9D3637004D2EF2 /* LoadingFrameViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = FB4A23B71A9D3637004D2EF2 /* LoadingFrameViewController.m */; };
 		FB53E1431BE5DC4400CD6ECE /* IdManager.m in Sources */ = {isa = PBXBuildFile; fileRef = FB53E1421BE5DC4400CD6ECE /* IdManager.m */; };
@@ -293,6 +294,8 @@
 		A1E0C0DE2F0000130053554E /* Tailnet.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = Tailnet.m; sourceTree = "<group>"; };
 		A1E0C0DE2F0000150053554E /* TailnetViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = TailnetViewController.h; sourceTree = "<group>"; };
 		A1E0C0DE2F0000160053554E /* TailnetViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = TailnetViewController.m; sourceTree = "<group>"; };
+		A1E0C0DE2F0000180053554E /* DeviceStatusView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = DeviceStatusView.h; sourceTree = "<group>"; };
+		A1E0C0DE2F0000190053554E /* DeviceStatusView.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = DeviceStatusView.m; sourceTree = "<group>"; };
 		A1E0C0DE2F0000030053554E /* StreamMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = StreamMenu.h; sourceTree = "<group>"; };
 		A1E0C0DE2F0000040053554E /* StreamMenu.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = StreamMenu.m; sourceTree = "<group>"; };
 		FB4A23B61A9D3637004D2EF2 /* LoadingFrameViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = LoadingFrameViewController.h; sourceTree = "<group>"; };
@@ -621,6 +624,8 @@
 				FBD3494E19FF2174002D2A60 /* SettingsViewController.h */,
 				FBD3494F19FF2174002D2A60 /* SettingsViewController.m */,
 				FB4A23B61A9D3637004D2EF2 /* LoadingFrameViewController.h */,
+				A1E0C0DE2F0000180053554E /* DeviceStatusView.h */,
+				A1E0C0DE2F0000190053554E /* DeviceStatusView.m */,
 				A1E0C0DE2F0000030053554E /* StreamMenu.h */,
 				A1E0C0DE2F0000150053554E /* TailnetViewController.h */,
 				A1E0C0DE2F0000160053554E /* TailnetViewController.m */,
@@ -1010,6 +1015,7 @@
 				FBD349621A0089F6002D2A60 /* DataManager.m in Sources */,
 				FB4A23B81A9D3637004D2EF2 /* LoadingFrameViewController.m in Sources */,
 				A1E0C0DE2F0000050053554E /* StreamMenu.m in Sources */,
+				A1E0C0DE2F0000200053554E /* DeviceStatusView.m in Sources */,
 				A1E0C0DE2F0000170053554E /* TailnetViewController.m in Sources */,
 				A1E0C0DE2F0000140053554E /* Tailnet.m in Sources */,
 				A1E0C0DE2F0000080053554E /* DisplayOptions.m in Sources */,
