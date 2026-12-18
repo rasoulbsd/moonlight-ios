@@ -9,7 +9,22 @@
 #import <UIKit/UIKit.h>
 #import "AppDelegate.h"
 
-// Present inside a UINavigationController. Changes are saved as they're made.
+// Present inside an MLSettingsNavigationController. Changes are saved as they're made.
 @interface SettingsViewController : UITableViewController
+
+// For a running stream: changed is called after each change, to apply what can be
+// applied right away. The page offers to reconnect for the rest.
+- (instancetype)initForStreamWithChangeHandler:(void (^)(void))changed reconnectHandler:(void (^)(void))reconnect;
+// What the stream was started with, so the offer to reconnect stays until it's taken.
+// Filled in when the page first appears; pass it on to the next page of the same stream.
+@property (nonatomic, copy) NSString* connectedWith;
+
+@end
+
+// The settings sheet
+@interface MLSettingsNavigationController : UINavigationController
+
+// Called after the sheet is gone, however it was closed
+@property (nonatomic, copy) void (^closed)(void);
 
 @end

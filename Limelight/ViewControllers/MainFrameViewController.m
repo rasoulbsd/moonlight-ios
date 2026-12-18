@@ -56,6 +56,8 @@
     bool _background;
     BOOL _largeAppTiles;
     CGFloat _lastTopInset;
+    TemporaryApp* _streamedApp;
+    NSDate* _reconnectRequested;
 #if !TARGET_OS_TV
     UIView* _backgroundView;
     CAGradientLayer* _backgroundGradient;
@@ -268,6 +270,20 @@ static NSMutableSet* hostList;
                 [self updateAppsForHost:host];
                 [self->_appManager stopRetrieving];
                 [self->_appManager retrieveAssetsFromHost:host];
+#if !TARGET_OS_TV
+                if (self->_reconnectRequested != nil) {
+                    // The host needs a few seconds to end the old session and put its
+                    // displays back. It only accepts a new display size after that.
+                    NSTimeInterval wait = MAX(0, 5 + [self->_reconnectRequested timeIntervalSinceNow]);
+                    self->_reconnectRequested = nil;
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                        [self hideLoadingFrame:^{
+                            [self reconnectNow];
+                        }];
+                    });
+                    return;
+                }
+#endif
                 [self hideLoadingFrame: nil];
             });
         }
@@ -353,6 +369,7 @@ static NSMutableSet* hostList;
 }
 
 - (void)showHostSelectionView {
+    _reconnectRequested = nil;
 #if TARGET_OS_TV
     // Remove the menu button intercept to allow the app to exit
     // when at the host selection view.
@@ -688,7 +705,25 @@ static NSMutableSet* hostList;
     [[self activeViewController] presentViewController:alertController animated:YES completion:nil];
 }
 
+#if !TARGET_OS_TV
+- (void)reconnectAfterReturning {
+    _reconnectRequested = [NSDate date];
+}
+
+// Called once the app list is up to date again
+- (void)reconnectNow {
+    TemporaryApp* app = [self findRunningApp:_streamedApp.host] ?: _streamedApp;
+    if (app == nil || _background || self.navigationController.topViewController != self) {
+        return;
+    }
+    Log(LOG_I, @"Reconnecting to %@", app.name);
+    [self prepareToStreamApp:app];
+    [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
+}
+#endif
+
 - (void) prepareToStreamApp:(TemporaryApp *)app {
+    _streamedApp = app;
     _streamConfig = [[StreamConfiguration alloc] init];
     _streamConfig.host = app.host.activeAddress;
     _streamConfig.httpsPort = app.host.httpsPort;
@@ -955,12 +990,7 @@ static NSMutableSet* hostList;
 #if !TARGET_OS_TV
 - (void)showSettings {
     MLHapticTap();
-    UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:[[SettingsViewController alloc] init]];
-    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    nav.navigationBar.tintColor = MLTintColor();
-    nav.modalPresentationStyle = UIModalPresentationFormSheet;
-    nav.preferredContentSize = CGSizeMake(640, 900);
-    [self presentViewController:nav animated:YES completion:nil];
+    [self presentViewController:[[MLSettingsNavigationController alloc] initWithRootViewController:[[SettingsViewController alloc] init]] animated:YES completion:nil];
 }
 #endif
 

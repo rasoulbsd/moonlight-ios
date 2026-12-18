@@ -22,4 +22,9 @@
 @property (weak, nonatomic) IBOutlet UIBarButtonItem *upButton;
 #endif
 
+#if !TARGET_OS_TV
+// Stream the same app again once this screen is back, for settings that need it
+- (void)reconnectAfterReturning;
+#endif
+
 @end

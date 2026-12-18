@@ -34,6 +34,12 @@
 @property (nonatomic) int videoScalingMode;
 
 #if !TARGET_OS_TV
+// Trackpad or touchscreen mode, and the on-screen controller (OnScreenControlsLevel).
+// Can change during a stream.
+- (void) setAbsoluteTouchMode:(BOOL)absoluteTouchMode onscreenControls:(NSInteger)onscreenControls;
+#endif
+
+#if !TARGET_OS_TV
 - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;
 #endif
 

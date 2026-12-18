@@ -571,7 +571,30 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
 @implementation MLSettingsSection
 @end
 
+@implementation MLSettingsNavigationController
+
+- (instancetype)initWithRootViewController:(UIViewController *)rootViewController {
+    self = [super initWithRootViewController:rootViewController];
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    self.navigationBar.tintColor = MLTintColor();
+    self.modalPresentationStyle = UIModalPresentationFormSheet;
+    self.preferredContentSize = CGSizeMake(640, 900);
+    return self;
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    if (self.isBeingDismissed && _closed != nil) {
+        _closed();
+        _closed = nil;
+    }
+}
+
+@end
+
 @implementation SettingsViewController {
+    void (^_changed)(void);
+    void (^_reconnect)(void);
     TemporarySettings* _settings;
     NSArray<MLSettingsSection*>* _sections;
     MLPicturePreview* _preview;
@@ -587,6 +610,22 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
     return self;
 }
 
+- (instancetype)initForStreamWithChangeHandler:(void (^)(void))changed reconnectHandler:(void (^)(void))reconnect {
+    self = [self init];
+    self.title = @"Stream settings";
+    _changed = [changed copy];
+    _reconnect = [reconnect copy];
+    return self;
+}
+
+// Everything the host and decoder are told when a stream starts
+- (NSString*)connectionSettings {
+    CGSize size = [self streamSize];
+    return [NSString stringWithFormat:@"%.0f %.0f %@ %@ %d %d %d %d %d %d %d", size.width, size.height, _settings.framerate, _settings.bitrate,
+            (int)_settings.preferredCodec, _settings.enableHdr, _settings.useFramePacing, _settings.optimizeGames,
+            _settings.multiController, _settings.swapABXYButtons, _settings.playAudioOnPC];
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.tableView.backgroundColor = MLBackgroundColor();
@@ -599,8 +638,13 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
     [self refresh];
 }
 
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
+// The first moment our window is known, which the picture's size depends on, and
+// before anything can be changed
+- (void)viewIsAppearing:(BOOL)animated {
+    [super viewIsAppearing:animated];
+    if (_reconnect != nil && _connectedWith == nil) {
+        _connectedWith = [self connectionSettings];
+    }
     [self refresh];
 }
 
@@ -632,6 +676,9 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
 - (void)save {
     [[[DataManager alloc] init] saveSettings:_settings];
     [self refresh];
+    if (_changed != nil) {
+        _changed();
+    }
 }
 
 // A new size or frame rate needs a new bitrate
@@ -825,13 +872,11 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
         [weakSelf save];
     }]];
 
-    NSDictionary* info = [NSBundle mainBundle].infoDictionary;
-    return @[
+    NSMutableArray<MLSettingsSection*>* sections = [NSMutableArray arrayWithArray:@[
         [self sectionWithTitle:@"Picture" footer:matching ?
             @"If you still see black bars with Match, the PC isn't changing its resolution. Turn that on in Sunshine under Configuration, Audio/Video, or choose 16:9 here and fill the screen." :
             @"Choose the shape of the PC's monitor, then how it should sit on this screen." rows:picture],
         [self sectionWithTitle:@"Performance" footer:@"Lower the bitrate or the resolution if the video stutters." rows:performance],
-        [self sectionWithTitle:@"Control" footer:nil rows:control],
         [self sectionWithTitle:@"Controllers" footer:nil rows:controllers],
         [self sectionWithTitle:@"Sound" footer:nil rows:@[
             [self switchWithTitle:@"Also play sound on the PC" detail:nil symbol:@"speaker.wave.2" color:0x16A34A on:settings.playAudioOnPC switched:^(BOOL on) {
@@ -839,12 +884,31 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
                 [weakSelf save];
             }],
         ]],
+    ]];
+    MLSettingsSection* controlSection = [self sectionWithTitle:@"Control" footer:nil rows:control];
+    
+    if (_reconnect != nil) {
+        // During a stream, what applies right away comes first
+        [sections insertObject:controlSection atIndex:0];
+        if (_connectedWith != nil && ![_connectedWith isEqualToString:[self connectionSettings]]) {
+            MLSettingsRow* row = [self rowWithTitle:@"Reconnect to apply" symbol:@"arrow.clockwise" color:0xF43F5E];
+            row.kind = MLSettingsRowKindLink;
+            row.detail = @"Takes a few seconds. Your apps on the PC keep running.";
+            row.tapped = _reconnect;
+            [sections insertObject:[self sectionWithTitle:nil footer:@"Some of your changes need a new connection." rows:@[row]] atIndex:0];
+        }
+        return sections;
+    }
+    
+    [sections insertObject:controlSection atIndex:2];
+    NSDictionary* info = [NSBundle mainBundle].infoDictionary;
+    [sections addObject:
         [self sectionWithTitle:@"About" footer:[NSString stringWithFormat:@"Sunward %@ (%@)", info[@"CFBundleShortVersionString"], info[@"CFBundleVersion"]] rows:@[
             [self linkWithTitle:@"Help" symbol:@"questionmark" url:@"https://rasoulbsd.github.io/sunward-ios/support.html"],
             [self linkWithTitle:@"Privacy policy" symbol:@"hand.raised" url:@"https://rasoulbsd.github.io/sunward-ios/privacy.html"],
             [self linkWithTitle:@"Source code and license" symbol:@"chevron.left.forwardslash.chevron.right" url:@"https://github.com/rasoulbsd/sunward-ios/tree/redesign"],
-        ]],
-    ];
+        ]]];
+    return sections;
 }
 
 #pragma mark Choices

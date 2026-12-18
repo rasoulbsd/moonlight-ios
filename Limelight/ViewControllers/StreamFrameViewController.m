@@ -15,6 +15,9 @@
 #import "KeyboardSupport.h"
 #import "StreamMenu.h"
 #import "../Utility/DisplayOptions.h"
+#if !TARGET_OS_TV
+#import "SettingsViewController.h"
+#endif
 #import "../Utility/MLTheme.h"
 
 #include <sys/socket.h>
@@ -63,6 +66,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     UIScreenEdgePanGestureRecognizer *_exitSwipeRecognizer;
     UIView *_inputHintView;
     MLStreamMenu *_streamMenu;
+    BOOL _settingsOpen;
+    NSString *_connectedWith;
 #endif
 }
 
@@ -226,28 +231,40 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 #endif
     
     // Only enable scroll and zoom in absolute touch mode
+    [self.view addSubview:_streamView];
     if (_settings.absoluteTouchMode) {
-        _scrollView = [[UIScrollView alloc] initWithFrame:self.view.frame];
-#if !TARGET_OS_TV
-        [_scrollView.panGestureRecognizer setMinimumNumberOfTouches:2];
-#endif
-        [_scrollView setShowsHorizontalScrollIndicator:NO];
-        [_scrollView setShowsVerticalScrollIndicator:NO];
-        [_scrollView setDelegate:self];
-        [_scrollView setMaximumZoomScale:10.0f];
-        
-        // Add StreamView inside a UIScrollView for absolute mode
-        [_scrollView addSubview:_streamView];
-        [self.view addSubview:_scrollView];
-    }
-    else {
-        // Add StreamView directly in relative mode
-        [self.view addSubview:_streamView];
+        [self addScrollView];
     }
     
     [self.view addSubview:_stageLabel];
     [self.view addSubview:_spinner];
     [self.view addSubview:_tipLabel];
+}
+
+// Touchscreen mode: put the stream inside a scroll view that zooms it
+- (void)addScrollView {
+    _scrollView = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+#if !TARGET_OS_TV
+    [_scrollView.panGestureRecognizer setMinimumNumberOfTouches:2];
+#endif
+    [_scrollView setShowsHorizontalScrollIndicator:NO];
+    [_scrollView setShowsVerticalScrollIndicator:NO];
+    [_scrollView setDelegate:self];
+    [_scrollView setMaximumZoomScale:10.0f];
+    
+    [self.view insertSubview:_scrollView belowSubview:_streamView];
+    _streamView.transform = CGAffineTransformIdentity;
+    _streamView.frame = _scrollView.bounds;
+    [_scrollView addSubview:_streamView];
+    _scrollView.contentSize = _scrollView.bounds.size;
+}
+
+- (void)removeScrollView {
+    [_scrollView setZoomScale:1.0f animated:NO];
+    [self.view insertSubview:_streamView belowSubview:_scrollView];
+    [_scrollView removeFromSuperview];
+    _scrollView = nil;
+    [self.view setNeedsLayout];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -329,6 +346,21 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 }
 #endif
 
+- (void)setStatsOverlayVisible:(BOOL)visible {
+    if (visible && _statsUpdateTimer == nil) {
+        _statsUpdateTimer = [NSTimer scheduledTimerWithTimeInterval:1.0f
+                                                             target:self
+                                                           selector:@selector(updateStatsOverlay)
+                                                           userInfo:nil
+                                                            repeats:YES];
+    }
+    else if (!visible && _statsUpdateTimer != nil) {
+        [_statsUpdateTimer invalidate];
+        _statsUpdateTimer = nil;
+        [self updateOverlayText:nil];
+    }
+}
+
 - (void)updateStatsOverlay {
     NSString* overlayText = [self->_streamMan getStatsOverlayText];
     
@@ -382,6 +414,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 }
 
 - (void) returnToMainFrame {
+#if !TARGET_OS_TV
+    [self closeStreamSettings];
+#endif
     // Let go of anything still held on the host
     [KeyboardSupport releaseAllKeys];
     
@@ -486,13 +521,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         [self addStreamMenu];
 #endif
         
-        if (self->_settings.statsOverlay) {
-            self->_statsUpdateTimer = [NSTimer scheduledTimerWithTimeInterval:1.0f
-                                                                       target:self
-                                                                     selector:@selector(updateStatsOverlay)
-                                                                     userInfo:nil
-                                                                      repeats:YES];
-        }
+        [self setStatsOverlayVisible:self->_settings.statsOverlay];
     });
 }
 
@@ -505,6 +534,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     dispatch_async(dispatch_get_main_queue(), ^{
         // Allow the display to go to sleep now
         [UIApplication sharedApplication].idleTimerDisabled = NO;
+#if !TARGET_OS_TV
+        [self closeStreamSettings];
+#endif
         
         NSString* title;
         NSString* message;
@@ -766,6 +798,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     [self setNeedsUpdateOfPrefersPointerLocked];
     [self setNeedsUpdateOfHomeIndicatorAutoHidden];
     [self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+    if (_settingsOpen) {
+        return;
+    }
     if ([KeyboardSupport inputCaptured]) {
         [self showInputHint:@"Mouse and keyboard captured" symbol:@"lock.fill"];
     }
@@ -841,6 +876,13 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
             [KeyboardSupport setInputCaptured:!captured];
         }]];
     }
+    BOOL touchscreen = _scrollView != nil;
+    [items addObject:[MLStreamMenuItem itemWithTitle:touchscreen ? @"Use trackpad" : @"Use touch" symbol:touchscreen ? @"hand.draw" : @"hand.tap" handler:^{
+        [weakSelf toggleTouchMode];
+    }]];
+    [items addObject:[MLStreamMenuItem itemWithTitle:@"Settings" symbol:@"gearshape" handler:^{
+        [weakSelf showStreamSettings];
+    }]];
     [items addObject:[MLStreamMenuItem itemWithTitle:@"Picture fit" symbol:[MLDisplayOptions symbolForScalingMode:_streamView.videoScalingMode] handler:^{
         [weakSelf nextScalingMode];
     }]];
@@ -876,6 +918,99 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     end.destructive = YES;
     [items addObject:end];
     return items;
+}
+
+- (void)toggleTouchMode {
+    DataManager* dataMan = [[DataManager alloc] init];
+    TemporarySettings* settings = [dataMan getSettings];
+    settings.absoluteTouchMode = _scrollView == nil;
+    [dataMan saveSettings:settings];
+    [self applyLiveSettings];
+    
+    if (settings.absoluteTouchMode) {
+        [self showInputHint:@"Touchscreen · Touch where you want to click, pinch to zoom" symbol:@"hand.tap"];
+    }
+    else {
+        [self showInputHint:@"Trackpad · The whole screen moves the pointer" symbol:@"hand.draw"];
+    }
+}
+
+// Saved settings that can change without reconnecting
+- (void)applyLiveSettings {
+    TemporarySettings* settings = [[[DataManager alloc] init] getSettings];
+    
+    if (settings.absoluteTouchMode != (_scrollView != nil)) {
+        // Nothing may stay pressed on the host when the touch handling changes
+        [KeyboardSupport releaseAllKeys];
+        if (settings.absoluteTouchMode) {
+            [self addScrollView];
+        }
+        else {
+            [self removeScrollView];
+        }
+        // Moving the view ends its keyboard focus
+        [_streamView becomeFirstResponder];
+    }
+    [_streamView setAbsoluteTouchMode:settings.absoluteTouchMode onscreenControls:[settings.onscreenControls integerValue]];
+    if (_streamView.videoScalingMode != (int)settings.videoScalingMode) {
+        _streamView.videoScalingMode = (int)settings.videoScalingMode;
+    }
+    [self setStatsOverlayVisible:settings.statsOverlay];
+    [self setNeedsUpdateOfHomeIndicatorAutoHidden];
+}
+
+- (void)showStreamSettings {
+    if (self.presentedViewController != nil) {
+        return;
+    }
+    // The mouse and keyboard work in the settings while they're open
+    BOOL wasCaptured = [KeyboardSupport inputCaptured];
+    _settingsOpen = YES;
+    [KeyboardSupport setInputCaptured:NO];
+    
+    __weak typeof(self) weakSelf = self;
+    SettingsViewController* settings = [[SettingsViewController alloc] initForStreamWithChangeHandler:^{
+        [weakSelf applyLiveSettings];
+    } reconnectHandler:^{
+        [weakSelf reconnect];
+    }];
+    settings.connectedWith = _connectedWith;
+    MLSettingsNavigationController* nav = [[MLSettingsNavigationController alloc] initWithRootViewController:settings];
+    __weak SettingsViewController* weakSettings = settings;
+    nav.closed = ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (strongSelf == nil) {
+            return;
+        }
+        [KeyboardSupport setInputCaptured:wasCaptured];
+        strongSelf->_settingsOpen = NO;
+        strongSelf->_connectedWith = weakSettings.connectedWith ?: strongSelf->_connectedWith;
+        [strongSelf->_streamView becomeFirstResponder];
+    };
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+// Make way for an alert, or for leaving the stream
+- (void)closeStreamSettings {
+    if ([self.presentedViewController isKindOfClass:[MLSettingsNavigationController class]]) {
+        [self dismissViewControllerAnimated:NO completion:nil];
+    }
+}
+
+- (void)reconnect {
+    Log(LOG_I, @"Reconnecting to apply new settings");
+    UIViewController* root = self.navigationController.viewControllers.firstObject;
+    if ([root isKindOfClass:[MainFrameViewController class]]) {
+        [(MainFrameViewController*)root reconnectAfterReturning];
+    }
+    if (self.presentedViewController != nil) {
+        [self dismissViewControllerAnimated:YES completion:^{
+            [self returnToMainFrame];
+        }];
+    }
+    else {
+        [self returnToMainFrame];
+    }
 }
 
 // Show everything -> fill -> stretch, kept for the next stream

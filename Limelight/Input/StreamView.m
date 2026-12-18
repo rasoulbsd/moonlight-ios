@@ -41,6 +41,7 @@
     BOOL hasUserInteracted;
 #if !TARGET_OS_TV
     NSInteger lastHingeStatus;
+    UIPinchGestureRecognizer* trackpadPinchRecognizer;
 #endif
     
     NSDictionary<NSString *, NSNumber *> *dictCodes;
@@ -71,27 +72,15 @@
     // tvOS requires RelativeTouchHandler to manage Apple Remote input
     self->touchHandler = [[RelativeTouchHandler alloc] initWithView:self];
 #else
-    // iOS uses RelativeTouchHandler or AbsoluteTouchHandler depending on user preference
-    if (settings.absoluteTouchMode) {
-        self->touchHandler = [[AbsoluteTouchHandler alloc] initWithView:self];
-    }
-    else {
-        self->touchHandler = [[RelativeTouchHandler alloc] initWithView:self];
-    }
-    
     onScreenControls = [[OnScreenControls alloc] initWithView:self controllerSup:controllerSupport streamConfig:streamConfig];
-    OnScreenControlsLevel level = (OnScreenControlsLevel)[settings.onscreenControls integerValue];
-    if (settings.absoluteTouchMode) {
-        Log(LOG_I, @"On-screen controls disabled in absolute touch mode");
-        [onScreenControls setLevel:OnScreenControlsLevelOff];
-    }
-    else if (level == OnScreenControlsLevelAuto) {
-        [controllerSupport initAutoOnScreenControlMode:onScreenControls];
-    }
-    else {
-        Log(LOG_I, @"Setting manual on-screen controls level: %d", (int)level);
-        [onScreenControls setLevel:level];
-    }
+    
+    // Pinches on a hardware trackpad zoom the app on the host, like on a laptop.
+    // (The touchscreen mode's scroll view already zooms the stream with them.)
+    trackpadPinchRecognizer = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(trackpadPinched:)];
+    trackpadPinchRecognizer.allowedTouchTypes = @[@(UITouchTypeIndirectPointer)];
+    [self addGestureRecognizer:trackpadPinchRecognizer];
+    
+    [self setAbsoluteTouchMode:settings.absoluteTouchMode onscreenControls:[settings.onscreenControls integerValue]];
     
     // It would be nice to just use GCMouse,
     // but unfortunately that isn't possible today. GCMouse doesn't recognize many
@@ -110,14 +99,6 @@
     continuousMouseWheelRecognizer.allowedScrollTypesMask = UIScrollTypeMaskContinuous;
     continuousMouseWheelRecognizer.allowedTouchTypes = @[@(UITouchTypeIndirectPointer)];
     [self addGestureRecognizer:continuousMouseWheelRecognizer];
-    
-    if (!settings.absoluteTouchMode) {
-        // Pinches on a hardware trackpad zoom the app on the host, like on a laptop.
-        // (The touchscreen mode's scroll view already zooms the stream with them.)
-        UIPinchGestureRecognizer *trackpadPinchRecognizer = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(trackpadPinched:)];
-        trackpadPinchRecognizer.allowedTouchTypes = @[@(UITouchTypeIndirectPointer)];
-        [self addGestureRecognizer:trackpadPinchRecognizer];
-    }
     
     UIHoverGestureRecognizer *stylusHoverRecognizer = [[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(sendStylusHoverEvent:)];
     stylusHoverRecognizer.allowedTouchTypes = @[@(UITouchTypePencil)];
@@ -176,6 +157,32 @@
         [self startInteractionTimer];
     }
 }
+
+#if !TARGET_OS_TV
+- (void) setAbsoluteTouchMode:(BOOL)absoluteTouchMode onscreenControls:(NSInteger)onscreenControls {
+    // iOS uses RelativeTouchHandler or AbsoluteTouchHandler depending on user preference
+    Class handlerClass = absoluteTouchMode ? [AbsoluteTouchHandler class] : [RelativeTouchHandler class];
+    if (![touchHandler isKindOfClass:handlerClass]) {
+        touchHandler = [[handlerClass alloc] initWithView:self];
+    }
+    trackpadPinchRecognizer.enabled = !absoluteTouchMode;
+    
+    OnScreenControlsLevel level = (OnScreenControlsLevel)onscreenControls;
+    if (absoluteTouchMode) {
+        Log(LOG_I, @"On-screen controls disabled in absolute touch mode");
+        level = OnScreenControlsLevelOff;
+    }
+    if (level == OnScreenControlsLevelAuto) {
+        [controllerSupport initAutoOnScreenControlMode:onScreenControls];
+    }
+    else {
+        // Stop following connected gamepads
+        [controllerSupport initAutoOnScreenControlMode:nil];
+        Log(LOG_I, @"Setting manual on-screen controls level: %d", (int)level);
+        [onScreenControls setLevel:level];
+    }
+}
+#endif
 
 - (void) showOnScreenControls {
 #if !TARGET_OS_TV
