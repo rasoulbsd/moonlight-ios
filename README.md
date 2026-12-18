@@ -1,26 +1,44 @@
-# Moonlight iOS/tvOS
+# Sunward
 
-[![CI](https://github.com/moonlight-stream/moonlight-ios/actions/workflows/ci.yml/badge.svg)](https://github.com/moonlight-stream/moonlight-ios/actions/workflows/ci.yml)
+Sunward is a client for iPhone and iPad that connects to a [Sunshine](https://github.com/LizardByte/Sunshine) server and streams your PC's games, apps and desktop to your device.
 
-[Moonlight for iOS/tvOS](https://moonlight-stream.org) is an open source client for [Sunshine](https://github.com/LizardByte/Sunshine) and NVIDIA GameStream. Moonlight for iOS/tvOS allows you to stream your full collection of games and apps from your powerful desktop computer to your iOS device or Apple TV.
+## Features
 
-Moonlight also has a [PC client](https://github.com/moonlight-stream/moonlight-qt) and [Android client](https://github.com/moonlight-stream/moonlight-android).
+- Dark interface built for iPhone, iPad and foldable displays
+- MacBook-style trackpad mode: tap and two-finger click, scrolling with momentum, pinch to zoom, three- and four-finger swipes, all configurable in Settings → Trackpad & Keyboard
+- iPad with Magic Keyboard: the mouse and keyboard stay locked into the stream
+  - Ctrl+Option+Shift+Z releases them to the iPad and captures them again
+  - Ctrl+Option+Shift+Q ends the stream
+- Mac shortcuts sent as their Windows equivalents: Cmd as Ctrl, Cmd+Tab as Alt+Tab, Cmd+Space as Windows search, Cmd+Q as Alt+F4, and more
 
-Check out [the Moonlight wiki](https://github.com/moonlight-stream/moonlight-docs/wiki) for more detailed project information, setup guide, or troubleshooting steps.
+## Install
 
-[![Moonlight for iOS and tvOS](https://moonlight-stream.org/images/App_Store_Badge_135x40.svg)](https://apps.apple.com/us/app/moonlight-game-streaming/id1000551566)
+Every push to the `redesign` branch builds the app:
+
+- **TestFlight:** signed builds go to TestFlight for the account's internal testers
+- **Sideloading:** an unsigned IPA is published on the [Releases](../../releases) page; install it with Sideloadly or AltStore
 
 ## Building
-* Install Xcode from the [App Store page](https://apps.apple.com/us/app/xcode/id497799835)
-* Run `git clone --recursive https://github.com/moonlight-stream/moonlight-ios.git`
-  *  If you've already clone the repo without `--recursive`, run `git submodule update --init --recursive`
-* Run `python3 setup-deps.py` from within `moonlight-ios/` to download prebuilt dependencies
-  * Perform `git submodule update --init --recursive` and `python3 setup-deps.py` each time you pull new changes from the Git repository
-* Open Moonlight.xcodeproj in Xcode
-* To run on a real device, you will need to locally modify the signing options:
-    * Click on "Moonlight" at the top of the left sidebar
-    * Click on the "Signing & Capabilities" tab
-    * Under "Targets", select "Moonlight" (for iOS/iPadOS) or "Moonlight TV" (for tvOS)
-    * In the "Team" dropdown, select your name. If your name doesn't appear, you may need to sign into Xcode with your Apple account.
-    * Change the "Bundle Identifier" to something different. You can add your name or some random letters to make it unique.
-    * Now you can select your Apple device in the top bar as a target and click the Play button to run.
+
+- Install Xcode 27 or newer
+- Clone with submodules: `git clone --recursive <this repository>`
+  - If you already cloned without `--recursive`, run `git submodule update --init --recursive`
+- Run `python3 setup-deps.py` to download prebuilt dependencies (again after each pull)
+- Open `Moonlight.xcodeproj` and select the `Moonlight` target. The project and target keep their original names so changes from the original project can still be merged.
+- For a real device, open Signing & Capabilities, choose your team and set a bundle identifier of your own
+
+## License and credits
+
+Sunward is a modified version of [Moonlight for iOS](https://github.com/moonlight-stream/moonlight-ios), copyright the Moonlight Game Streaming Project contributors. Like the original, it is licensed under the GNU General Public License version 3; see [LICENSE.txt](LICENSE.txt). The complete source of every build is in this repository.
+
+Modified by Rasoul Bousaeedi, 2026: new name and icon, redesigned interface, trackpad gestures, keyboard capture and Mac shortcut mapping, foldable and iPad layout fixes, and build automation. The copyright notices in the original source files are kept as they are.
+
+Sunward is an independent project. It is not affiliated with or endorsed by the Moonlight project, LizardByte or NVIDIA. The names Moonlight and Sunshine are used only to say where Sunward comes from and what it connects to.
+
+Third-party components, each under its own license:
+
+- [moonlight-common-c](https://github.com/moonlight-stream/moonlight-common-c): GPLv3
+- [ENet](http://enet.bespin.org): MIT
+- [nanors](https://github.com/sleepybishop/nanors): MIT
+- Roboto font: Apache License 2.0
+- Prebuilt libraries from [moonlight-mobile-deps](https://github.com/moonlight-stream/moonlight-mobile-deps): FFmpeg, SDL3, Opus and Expat
