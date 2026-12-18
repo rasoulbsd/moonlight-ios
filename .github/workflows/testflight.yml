@@ -1,6 +1,7 @@
 name: TestFlight
 
-# Signs the app with the Apple Developer account and uploads it to TestFlight.
+# Signs the app with the Apple Developer account and uploads it to App Store Connect,
+# where a build can go to TestFlight or be submitted to the App Store.
 # Needs repository variables APPLE_TEAM_ID and APP_BUNDLE_ID, and secrets
 # ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 (an App Store Connect API key).
 # Until the variables exist the job is skipped.
@@ -94,7 +95,7 @@ jobs:
             <key>teamID</key><string>$TEAM_ID</string>
             <key>uploadSymbols</key><true/>
             <key>manageAppVersionAndBuildNumber</key><false/>
-            <key>testFlightInternalTestingOnly</key><true/>
+            <key>testFlightInternalTestingOnly</key><false/>
           </dict>
           </plist>
           EOF
@@ -106,7 +107,14 @@ jobs:
             -authenticationKeyPath "$KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee export.log
-          echo "Uploaded build $BUILD_NUMBER of $BUNDLE_ID" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Wait for Apple to accept the build
+        # "Upload succeeded" only means the file arrived; Apple checks it afterwards
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -o pipefail
+          python3 .github/scripts/appstore_status.py --wait "$BUILD_NUMBER" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Show log on failure
         if: failure()
