@@ -15,7 +15,7 @@
 </header>
 <main>
 <h1>Privacy policy</h1>
-<p class="muted">Last updated December 17, 2026</p>
+<p class="muted">Last updated December 18, 2026</p>
 <p>The developer of Sunward does not collect any data about you. There is no account, no advertising, no analytics and no tracking.</p>
 <h2>What stays on your device</h2>
 <p>Sunward stores the PCs you add (their names and addresses), the keys used to pair with them, the list of their apps and artwork, and your settings. Deleting the app deletes its data. If you back up your device, the backup may include it.</p>
@@ -28,6 +28,9 @@
 <li><strong>Connection test</strong> (<code>ios.conntest.moonlight-stream.org</code>): when a connection fails, or you run the network test, Sunward checks which ports your network blocks.</li>
 </ul>
 <p>As with any internet connection, these servers see your public IP address. Sunward sends them no name, account, device identifier or stream content. The developer of Sunward does not run them and receives no data from them.</p>
+<h2>Tailscale, if you turn it on</h2>
+<p>The built-in Tailscale connection is off until you turn it on in Settings. Sunward then connects to <a href="https://tailscale.com">Tailscale</a> as a device on your own Tailscale network. Tailscale receives your sign-in, the device's name in the network (such as "sunward-ipad"), its network addresses and its public key, as it does for its own app. <a href="https://tailscale.com/privacy-policy">Tailscale's privacy policy</a> applies.</p>
+<p>What you stream is encrypted between your device and your PC. When no direct connection is possible, it passes through Tailscale's relay servers, which cannot read it. Sunward does not send diagnostic logs to Tailscale, and the developer of Sunward receives nothing. Your sign-in is stored only on this device. Sign Out in Sunward's settings removes it.</p>
 <p>Help links open in your web browser, where the website's own policy applies.</p>
 <h2>Permissions</h2>
 <p>Sunward asks for local network access to find and connect to your PC. It does not use the camera or your location. Apple requires the app to include texts for camera and Bluetooth access because an audio library it contains supports them.</p>
