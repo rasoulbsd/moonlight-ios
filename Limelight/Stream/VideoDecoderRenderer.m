@@ -176,6 +176,10 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
 
 - (int)submitFrame:(PDECODE_UNIT)du
 {
+    // iOS can take the decoder away while we're in the background
+    if (displayLayer.requiresFlushToResumeDecoding) {
+        _needsFullPicture = YES;
+    }
     if (_needsFullPicture) {
         _needsFullPicture = NO;
         [displayLayer flush];

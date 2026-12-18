@@ -47,6 +47,8 @@ static NSString* const kMinutesKey = @"ml.background.minutes";
 
 @implementation MLPictureInPicture {
     AVPictureInPictureController* _controller;
+    // Asked for by the user, rather than opened by switching apps
+    BOOL _wanted;
 }
 
 + (BOOL)supported {
@@ -55,38 +57,72 @@ static NSString* const kMinutesKey = @"ml.background.minutes";
 
 - (void)setLayer:(AVSampleBufferDisplayLayer*)layer {
     _layer = layer;
-    if (layer == nil) {
-        [_controller stopPictureInPicture];
-        _controller = nil;
-        return;
-    }
-    if (![MLPictureInPicture supported]) {
-        return;
-    }
-    AVPictureInPictureControllerContentSource* source = [[AVPictureInPictureControllerContentSource alloc] initWithSampleBufferDisplayLayer:layer playbackDelegate:self];
-    if (_controller == nil) {
-        _controller = [[AVPictureInPictureController alloc] initWithContentSource:source];
-        _controller.delegate = self;
-        // It's live: no skipping back and forth
-        _controller.requiresLinearPlayback = YES;
-        _controller.canStartPictureInPictureAutomaticallyFromInline = _automatic;
-    }
-    else {
-        _controller.contentSource = source;
-    }
+    [self updateController];
 }
 
 - (void)setAutomatic:(BOOL)automatic {
     _automatic = automatic;
-    _controller.canStartPictureInPictureAutomaticallyFromInline = automatic;
+    [self updateController];
+}
+
+// iOS opens the window for video that fills the screen even if it's told not to start
+// automatically, so the controller only exists when the window is wanted
+- (void)updateController {
+    if (_layer == nil || ![MLPictureInPicture supported] || !(_automatic || _wanted || _active)) {
+        [_controller stopPictureInPicture];
+        _controller = nil;
+        return;
+    }
+    if (_controller == nil || _controller.contentSource.sampleBufferDisplayLayer != _layer) {
+        AVPictureInPictureControllerContentSource* source = [[AVPictureInPictureControllerContentSource alloc] initWithSampleBufferDisplayLayer:_layer playbackDelegate:self];
+        if (_controller == nil) {
+            _controller = [[AVPictureInPictureController alloc] initWithContentSource:source];
+            _controller.delegate = self;
+            // It's live: no skipping back and forth
+            _controller.requiresLinearPlayback = YES;
+        }
+        else {
+            _controller.contentSource = source;
+        }
+    }
+    _controller.canStartPictureInPictureAutomaticallyFromInline = _automatic;
 }
 
 - (void)start {
-    Log(LOG_I, @"Picture in Picture requested, possible: %d", _controller.pictureInPicturePossible);
-    [_controller startPictureInPicture];
+    _wanted = YES;
+    [self updateController];
+    [self startWhenPossible:8];
+}
+
+// A new controller needs a moment before it can start
+- (void)startWhenPossible:(int)tries {
+    if (!_wanted || _active) {
+        return;
+    }
+    if (tries > 0) {
+        // Starting too early can be ignored without an error, so check again
+        if (_controller.pictureInPicturePossible) {
+            [_controller startPictureInPicture];
+        }
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
+            [weakSelf startWhenPossible:tries - 1];
+        });
+    }
+    else {
+        Log(LOG_W, @"Picture in Picture isn't possible now");
+        [self ended];
+    }
+}
+
+- (void)ended {
+    _wanted = NO;
+    [self setActive:NO];
+    [self updateController];
 }
 
 - (void)stop {
+    _wanted = NO;
     [_controller stopPictureInPicture];
 }
 
@@ -108,11 +144,11 @@ static NSString* const kMinutesKey = @"ml.background.minutes";
 
 - (void)pictureInPictureController:(AVPictureInPictureController *)controller failedToStartPictureInPictureWithError:(NSError *)error {
     Log(LOG_E, @"Picture in Picture failed: %@", error);
-    [self setActive:NO];
+    [self ended];
 }
 
 - (void)pictureInPictureControllerDidStopPictureInPicture:(AVPictureInPictureController *)controller {
-    [self setActive:NO];
+    [self ended];
 }
 
 - (void)pictureInPictureController:(AVPictureInPictureController *)controller restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL))completionHandler {
