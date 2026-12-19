@@ -1,0 +1,80 @@
+name: UI shots
+
+# Simulator screenshots with demo data (see .github/ui-shots/demo.py)
+on:
+  push:
+    branches:
+      - amber-redesign
+    paths:
+      - .github/workflows/ui-shots.yml
+      - .github/ui-shots/**
+      - Limelight/**
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  shots:
+    name: ${{ matrix.kind }}
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [iPhone, iPad Air 11]
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: python3 setup-deps.py
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: tailnet/go.mod
+          cache-dependency-path: tailnet/go.sum
+      - run: ./tailnet/build.sh > /dev/null
+      - name: Add demo data
+        run: python3 .github/ui-shots/demo.py
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project Moonlight.xcodeproj -scheme Moonlight -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build build > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -40; exit 1; }
+      - name: Screenshots
+        timeout-minutes: 30
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          lim() { perl -e 'alarm shift; exec @ARGV' ${LIM:-40} "$@" || echo "slow/failed: $*" >&2; }
+          APP=$(find build/Build/Products/Debug-iphonesimulator -maxdepth 1 -name "*.app" | head -1)
+          cat > pick.py <<'PY'
+          import json, os, subprocess
+          runtimes = [r for r in json.loads(subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "-j"]))["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]]
+          kind = os.environ["KIND"]
+          for runtime in sorted(runtimes, key=lambda r: [int(x) for x in r["version"].split(".")], reverse=True):
+              device = next((d for d in runtime["supportedDeviceTypes"] if all(w in d["name"] for w in kind.split()) and (kind != "iPhone" or ("Pro" in d["name"] and "Max" not in d["name"]))), None)
+              if device:
+                  print(runtime["identifier"], device["identifier"])
+                  break
+          PY
+          read RT DEV < <(python3 pick.py); echo "$RT $DEV"
+          U=$(lim xcrun simctl create t "$DEV" "$RT")
+          lim xcrun simctl boot $U; LIM=400 lim xcrun simctl bootstatus $U -b >/dev/null
+          LIM=120 lim xcrun simctl install $U "$APP"
+          ID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist")
+          mkdir -p shots; N=$(echo $KIND | tr -d ' ')
+          start() { SIMCTL_CHILD_SUNWARD_DEMO=$1 lim xcrun simctl launch --terminate-running-process $U $ID >/dev/null; }
+          # A new simulator is slow for the first minutes
+          sleep 200; start empty; sleep 40
+          for M in empty one hosts apps settings menu; do
+            start $M; sleep 14; lim xcrun simctl io $U screenshot "shots/$N-$M.png" >/dev/null 2>&1 || true
+          done
+          ls -la shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-shots-${{ matrix.kind }}
+          path: shots
