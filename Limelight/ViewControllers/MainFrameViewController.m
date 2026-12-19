@@ -1148,7 +1148,7 @@ static NSMutableSet* hostList;
     if ([flowLayout isKindOfClass:[UICollectionViewFlowLayout class]]) {
         flowLayout.sectionInset = UIEdgeInsetsMake(20, 20, 32, 20);
         flowLayout.minimumLineSpacing = 16;
-        flowLayout.minimumInteritemSpacing = 16;
+        flowLayout.minimumInteritemSpacing = 12;
     }
 #else
     // The settings button will direct the user into the Settings app on tvOS
