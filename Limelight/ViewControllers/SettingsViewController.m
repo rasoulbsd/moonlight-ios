@@ -53,7 +53,7 @@ typedef void (^MLChoiceHandler)(NSInteger choice);
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.tableView.backgroundColor = MLBackgroundColor();
-    self.tableView.tintColor = MLTintColor();
+    self.tableView.tintColor = MLAccentColor();
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -73,7 +73,7 @@ typedef void (^MLChoiceHandler)(NSInteger choice);
     content.text = _options[indexPath.row];
     content.textProperties.color = MLTextColor();
     content.secondaryText = indexPath.row < _details.count ? _details[indexPath.row] : nil;
-    content.secondaryTextProperties.color = MLMutedTextColor();
+    content.secondaryTextProperties.color = MLSecondaryTextColor();
     content.textToSecondaryTextVerticalPadding = 3;
     cell.contentConfiguration = content;
     cell.backgroundColor = MLCardColor();
@@ -127,7 +127,7 @@ typedef void (^MLChoiceHandler)(NSInteger choice);
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.tableView.backgroundColor = MLBackgroundColor();
-    self.tableView.tintColor = MLTintColor();
+    self.tableView.tintColor = MLAccentColor();
     self.tableView.allowsSelection = NO;
 }
 
@@ -156,7 +156,7 @@ typedef void (^MLChoiceHandler)(NSInteger choice);
     content.text = _sections[indexPath.section][@"rows"][indexPath.row];
     content.textProperties.color = MLTextColor();
     content.image = [UIImage systemImageNamed:[NSString stringWithFormat:@"%ld.circle.fill", (long)indexPath.row + 1]];
-    content.imageProperties.tintColor = MLTintColor();
+    content.imageProperties.tintColor = MLSecondaryTextColor();
     cell.contentConfiguration = content;
     cell.backgroundColor = MLCardColor();
     return cell;
@@ -184,7 +184,7 @@ typedef void (^MLChoiceHandler)(NSInteger choice);
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.tableView.backgroundColor = MLBackgroundColor();
-    self.tableView.tintColor = MLTintColor();
+    self.tableView.tintColor = MLAccentColor();
     self.tableView.allowsSelection = NO;
 }
 
@@ -210,13 +210,13 @@ typedef void (^MLChoiceHandler)(NSInteger choice);
     UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     UIListContentConfiguration* content = [cell defaultContentConfiguration];
     content.textProperties.color = MLTextColor();
-    content.imageProperties.tintColor = MLTintColor();
+    content.imageProperties.tintColor = MLSecondaryTextColor();
     if (indexPath.section == 0) {
         content.text = @"Command and Control are swapped";
         content.image = [UIImage systemImageNamed:@"command"];
         UISwitch* toggle = [[UISwitch alloc] init];
         toggle.on = KeyboardSupport.commandControlSwapped;
-        toggle.onTintColor = MLPrimaryColor();
+        toggle.onTintColor = MLAccentColor();
         toggle.accessibilityLabel = content.text;
         [toggle addAction:[UIAction actionWithHandler:^(UIAction* action) {
             MLHapticSelection();
@@ -283,7 +283,7 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
     [super viewDidLoad];
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.tableView.backgroundColor = MLBackgroundColor();
-    self.tableView.tintColor = MLTintColor();
+    self.tableView.tintColor = MLAccentColor();
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(done)];
 }
 
@@ -372,13 +372,13 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
     content.text = title;
     content.textProperties.color = MLTextColor();
     content.image = [UIImage systemImageNamed:symbol];
-    content.imageProperties.tintColor = MLTintColor();
+    content.imageProperties.tintColor = MLSecondaryTextColor();
     cell.contentConfiguration = content;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
 
     UISwitch* toggle = [[UISwitch alloc] init];
     toggle.on = on;
-    toggle.onTintColor = MLPrimaryColor();
+    toggle.onTintColor = MLAccentColor();
     toggle.tag = tag;
     [toggle addTarget:self action:@selector(switchChanged:) forControlEvents:UIControlEventValueChanged];
     cell.accessoryView = toggle;
@@ -406,7 +406,7 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
     slider.minimumValue = 0.5;
     slider.maximumValue = 3.0;
     slider.value = value;
-    slider.minimumTrackTintColor = MLTintColor();
+    slider.minimumTrackTintColor = MLAccentColor();
     slider.translatesAutoresizingMaskIntoConstraints = NO;
     slider.accessibilityLabel = title;
     objc_setAssociatedObject(slider, "label", label, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -439,9 +439,9 @@ typedef NS_ENUM(NSInteger, MLPointerRow) {
     content.text = title;
     content.textProperties.color = MLTextColor();
     content.secondaryText = value;
-    content.secondaryTextProperties.color = MLMutedTextColor();
+    content.secondaryTextProperties.color = MLSecondaryTextColor();
     content.image = [UIImage systemImageNamed:symbol];
-    content.imageProperties.tintColor = MLTintColor();
+    content.imageProperties.tintColor = MLSecondaryTextColor();
     cell.contentConfiguration = content;
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;
@@ -626,7 +626,6 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
 @property (nonatomic) NSString* detail;
 @property (nonatomic) NSString* value;
 @property (nonatomic) NSString* symbol;
-@property (nonatomic) UIColor* color;
 @property (nonatomic) BOOL on;
 @property (nonatomic) BOOL disabled;
 @property (nonatomic, copy) void (^tapped)(void);
@@ -650,7 +649,7 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
 - (instancetype)initWithRootViewController:(UIViewController *)rootViewController {
     self = [super initWithRootViewController:rootViewController];
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    self.navigationBar.tintColor = MLTintColor();
+    self.navigationBar.tintColor = MLAccentColor();
     self.modalPresentationStyle = UIModalPresentationFormSheet;
     self.preferredContentSize = CGSizeMake(640, 900);
     return self;
@@ -703,7 +702,7 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.tableView.backgroundColor = MLBackgroundColor();
-    self.tableView.tintColor = MLTintColor();
+    self.tableView.tintColor = MLAccentColor();
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight = 52;
     self.navigationItem.backButtonDisplayMode = UINavigationItemBackButtonDisplayModeMinimal;
@@ -816,24 +815,23 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
 
 #pragma mark Rows
 
-- (MLSettingsRow*)rowWithTitle:(NSString*)title symbol:(NSString*)symbol color:(NSUInteger)color {
+- (MLSettingsRow*)rowWithTitle:(NSString*)title symbol:(NSString*)symbol {
     MLSettingsRow* row = [[MLSettingsRow alloc] init];
     row.title = title;
     row.symbol = symbol;
-    row.color = MLColorHex((uint32_t)color, 1.0);
     return row;
 }
 
-- (MLSettingsRow*)pageWithTitle:(NSString*)title symbol:(NSString*)symbol color:(NSUInteger)color value:(NSString*)value tapped:(void (^)(void))tapped {
-    MLSettingsRow* row = [self rowWithTitle:title symbol:symbol color:color];
+- (MLSettingsRow*)pageWithTitle:(NSString*)title symbol:(NSString*)symbol value:(NSString*)value tapped:(void (^)(void))tapped {
+    MLSettingsRow* row = [self rowWithTitle:title symbol:symbol];
     row.kind = MLSettingsRowKindPage;
     row.value = value;
     row.tapped = tapped;
     return row;
 }
 
-- (MLSettingsRow*)switchWithTitle:(NSString*)title detail:(NSString*)detail symbol:(NSString*)symbol color:(NSUInteger)color on:(BOOL)on switched:(void (^)(BOOL on))switched {
-    MLSettingsRow* row = [self rowWithTitle:title symbol:symbol color:color];
+- (MLSettingsRow*)switchWithTitle:(NSString*)title detail:(NSString*)detail symbol:(NSString*)symbol on:(BOOL)on switched:(void (^)(BOOL on))switched {
+    MLSettingsRow* row = [self rowWithTitle:title symbol:symbol];
     row.kind = MLSettingsRowKindSwitch;
     row.detail = detail;
     row.on = on;
@@ -842,7 +840,7 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
 }
 
 - (MLSettingsRow*)linkWithTitle:(NSString*)title symbol:(NSString*)symbol url:(NSString*)url {
-    MLSettingsRow* row = [self rowWithTitle:title symbol:symbol color:0x64748B];
+    MLSettingsRow* row = [self rowWithTitle:title symbol:symbol];
     row.kind = MLSettingsRowKindLink;
     row.tapped = ^{
         [Utils launchUrl:url];
@@ -881,71 +879,71 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
 
     // -- Picture
     NSMutableArray<MLSettingsRow*>* picture = [NSMutableArray array];
-    [picture addObject:[self pageWithTitle:@"Quick setup" symbol:@"wand.and.stars" color:0xF43F5E value:nil tapped:^{ [weakSelf showQuickSetup]; }]];
-    [picture addObject:[self pageWithTitle:@"Shape" symbol:@"aspectratio" color:0x7C3AED value:[MLDisplayOptions nameForShape:shape] tapped:^{ [weakSelf showShapes]; }]];
-    [picture addObject:[self pageWithTitle:@"Resolution" symbol:@"square.resize" color:0x4F46E5 value:[SettingsViewController nameForSize:[self streamSize]] tapped:^{ [weakSelf showResolutions]; }]];
-    [picture addObject:[self pageWithTitle:@"On this screen" symbol:@"rectangle.inset.filled" color:0x2563EB value:[MLDisplayOptions nameForScalingMode:settings.videoScalingMode] tapped:^{ [weakSelf showScalingModes]; }]];
+    [picture addObject:[self pageWithTitle:@"Quick setup" symbol:@"wand.and.stars" value:nil tapped:^{ [weakSelf showQuickSetup]; }]];
+    [picture addObject:[self pageWithTitle:@"Shape" symbol:@"aspectratio" value:[MLDisplayOptions nameForShape:shape] tapped:^{ [weakSelf showShapes]; }]];
+    [picture addObject:[self pageWithTitle:@"Resolution" symbol:@"square.resize" value:[SettingsViewController nameForSize:[self streamSize]] tapped:^{ [weakSelf showResolutions]; }]];
+    [picture addObject:[self pageWithTitle:@"On this screen" symbol:@"rectangle.inset.filled" value:[MLDisplayOptions nameForScalingMode:settings.videoScalingMode] tapped:^{ [weakSelf showScalingModes]; }]];
     CGSize safe = [MLDisplayOptions displaySizeForWindow:self.view.window safeArea:YES scale:1.0];
     if (matching && safe.width < [self screenSize].width) {
-        [picture addObject:[self switchWithTitle:@"Avoid the camera cutout" detail:@"A slightly narrower picture, with nothing behind the rounded corners" symbol:@"iphone.landscape" color:0x0891B2 on:settings.resolutionMode == RESOLUTION_MODE_SAFE_AREA switched:^(BOOL on) {
+        [picture addObject:[self switchWithTitle:@"Avoid the camera cutout" detail:@"A slightly narrower picture, with nothing behind the rounded corners" symbol:@"iphone.landscape" on:settings.resolutionMode == RESOLUTION_MODE_SAFE_AREA switched:^(BOOL on) {
             settings.resolutionMode = on ? RESOLUTION_MODE_SAFE_AREA : RESOLUTION_MODE_FULL;
             [weakSelf saveWithRecommendedBitrate];
         }]];
     }
-    [picture addObject:[self switchWithTitle:@"Let the PC change its resolution" detail:@"Also optimizes some game settings" symbol:@"display" color:0x0D9488 on:settings.optimizeGames switched:^(BOOL on) {
+    [picture addObject:[self switchWithTitle:@"Let the PC change its resolution" detail:@"Also optimizes some game settings" symbol:@"display" on:settings.optimizeGames switched:^(BOOL on) {
         settings.optimizeGames = on;
         [weakSelf save];
     }]];
 
     // -- Performance
     NSMutableArray<MLSettingsRow*>* performance = [NSMutableArray array];
-    [performance addObject:[self pageWithTitle:@"Frame rate" symbol:@"speedometer" color:0xEA580C value:[NSString stringWithFormat:@"%@ FPS", settings.framerate] tapped:^{ [weakSelf showFrameRates]; }]];
-    MLSettingsRow* bitrate = [self rowWithTitle:@"Bitrate" symbol:@"antenna.radiowaves.left.and.right" color:0x16A34A];
+    [performance addObject:[self pageWithTitle:@"Frame rate" symbol:@"speedometer" value:[NSString stringWithFormat:@"%@ FPS", settings.framerate] tapped:^{ [weakSelf showFrameRates]; }]];
+    MLSettingsRow* bitrate = [self rowWithTitle:@"Bitrate" symbol:@"antenna.radiowaves.left.and.right"];
     bitrate.kind = MLSettingsRowKindBitrate;
     [performance addObject:bitrate];
-    [performance addObject:[self pageWithTitle:@"Video codec" symbol:@"film" color:0x7C3AED value:[self codecName:settings.preferredCodec] tapped:^{ [weakSelf showCodecs]; }]];
+    [performance addObject:[self pageWithTitle:@"Video codec" symbol:@"film" value:[self codecName:settings.preferredCodec] tapped:^{ [weakSelf showCodecs]; }]];
     BOOL hdrSupported = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) && (AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10) != 0;
-    MLSettingsRow* hdr = [self switchWithTitle:@"HDR" detail:hdrSupported ? @"Needs HDR turned on in Windows" : @"This device's screen doesn't support it" symbol:@"sun.max" color:0xD97706 on:hdrSupported && settings.enableHdr switched:^(BOOL on) {
+    MLSettingsRow* hdr = [self switchWithTitle:@"HDR" detail:hdrSupported ? @"Needs HDR turned on in Windows" : @"This device's screen doesn't support it" symbol:@"sun.max" on:hdrSupported && settings.enableHdr switched:^(BOOL on) {
         settings.enableHdr = on;
         [weakSelf save];
     }];
     hdr.disabled = !hdrSupported;
     [performance addObject:hdr];
-    [performance addObject:[self switchWithTitle:@"Smoother video" detail:@"Evens out frames, with slightly more delay" symbol:@"waveform.path" color:0x2563EB on:settings.useFramePacing switched:^(BOOL on) {
+    [performance addObject:[self switchWithTitle:@"Smoother video" detail:@"Evens out frames, with slightly more delay" symbol:@"waveform.path" on:settings.useFramePacing switched:^(BOOL on) {
         settings.useFramePacing = on;
         [weakSelf save];
     }]];
-    [performance addObject:[self switchWithTitle:@"Show statistics" detail:@"Frame rate, delay and lost frames during a stream" symbol:@"chart.bar" color:0x64748B on:settings.statsOverlay switched:^(BOOL on) {
+    [performance addObject:[self switchWithTitle:@"Show statistics" detail:@"Frame rate, delay and lost frames during a stream" symbol:@"chart.bar" on:settings.statsOverlay switched:^(BOOL on) {
         settings.statsOverlay = on;
         [weakSelf save];
     }]];
 
     // -- Control
     NSMutableArray<MLSettingsRow*>* control = [NSMutableArray array];
-    [control addObject:[self pageWithTitle:@"Touching the screen" symbol:@"hand.tap" color:0x7C3AED value:settings.absoluteTouchMode ? @"Touchscreen" : @"Trackpad" tapped:^{ [weakSelf showTouchModes]; }]];
-    [control addObject:[self pageWithTitle:@"Trackpad & Keyboard" symbol:@"hand.draw" color:0x4F46E5 value:nil tapped:^{
+    [control addObject:[self pageWithTitle:@"Touching the screen" symbol:@"hand.tap" value:settings.absoluteTouchMode ? @"Touchscreen" : @"Trackpad" tapped:^{ [weakSelf showTouchModes]; }]];
+    [control addObject:[self pageWithTitle:@"Trackpad & Keyboard" symbol:@"hand.draw" value:nil tapped:^{
         [weakSelf.navigationController pushViewController:[[MLTrackpadSettingsViewController alloc] init] animated:YES];
     }]];
     if ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad) {
-        [control addObject:[self pageWithTitle:@"Full iPad lock" symbol:@"lock" color:0xF43F5E value:UIAccessibilityIsGuidedAccessEnabled() ? @"On" : nil tapped:^{
+        [control addObject:[self pageWithTitle:@"Full iPad lock" symbol:@"lock" value:UIAccessibilityIsGuidedAccessEnabled() ? @"On" : nil tapped:^{
             [weakSelf.navigationController pushViewController:[[MLLockGuideViewController alloc] init] animated:YES];
         }]];
-        [control addObject:[self pageWithTitle:@"Cmd+Tab on the PC" symbol:@"command" color:0x0891B2 value:KeyboardSupport.commandControlSwapped ? @"On" : nil tapped:^{
+        [control addObject:[self pageWithTitle:@"Cmd+Tab on the PC" symbol:@"command" value:KeyboardSupport.commandControlSwapped ? @"On" : nil tapped:^{
             [weakSelf.navigationController pushViewController:[[MLCommandTabViewController alloc] init] animated:YES];
         }]];
     }
 
     // -- Controllers
     NSMutableArray<MLSettingsRow*>* controllers = [NSMutableArray array];
-    MLSettingsRow* onscreen = [self pageWithTitle:@"On-screen controller" symbol:@"gamecontroller" color:0x16A34A value:[self onscreenControlNames][MIN(3, MAX(0, [settings.onscreenControls integerValue]))] tapped:^{ [weakSelf showOnscreenControls]; }];
+    MLSettingsRow* onscreen = [self pageWithTitle:@"On-screen controller" symbol:@"gamecontroller" value:[self onscreenControlNames][MIN(3, MAX(0, [settings.onscreenControls integerValue]))] tapped:^{ [weakSelf showOnscreenControls]; }];
     onscreen.disabled = settings.absoluteTouchMode;
     onscreen.detail = settings.absoluteTouchMode ? @"Only in Trackpad mode" : nil;
     [controllers addObject:onscreen];
-    [controllers addObject:[self switchWithTitle:@"More than one controller" detail:nil symbol:@"person.2" color:0x0891B2 on:settings.multiController switched:^(BOOL on) {
+    [controllers addObject:[self switchWithTitle:@"More than one controller" detail:nil symbol:@"person.2" on:settings.multiController switched:^(BOOL on) {
         settings.multiController = on;
         [weakSelf save];
     }]];
-    [controllers addObject:[self switchWithTitle:@"Swap A/B and X/Y" detail:nil symbol:@"arrow.triangle.swap" color:0xEA580C on:settings.swapABXYButtons switched:^(BOOL on) {
+    [controllers addObject:[self switchWithTitle:@"Swap A/B and X/Y" detail:nil symbol:@"arrow.triangle.swap" on:settings.swapABXYButtons switched:^(BOOL on) {
         settings.swapABXYButtons = on;
         [weakSelf save];
     }]];
@@ -957,7 +955,7 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
         [self sectionWithTitle:@"Performance" footer:@"Lower the bitrate or the resolution if the video stutters." rows:performance],
         [self sectionWithTitle:@"Controllers" footer:nil rows:controllers],
         [self sectionWithTitle:@"Sound" footer:nil rows:@[
-            [self switchWithTitle:@"Also play sound on the PC" detail:nil symbol:@"speaker.wave.2" color:0x16A34A on:settings.playAudioOnPC switched:^(BOOL on) {
+            [self switchWithTitle:@"Also play sound on the PC" detail:nil symbol:@"speaker.wave.2" on:settings.playAudioOnPC switched:^(BOOL on) {
                 settings.playAudioOnPC = on;
                 [weakSelf save];
             }],
@@ -971,7 +969,7 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
         // During a stream, what applies right away comes first
         [sections insertObject:controlSection atIndex:0];
         if (_connectedWith != nil && ![_connectedWith isEqualToString:[self connectionSettings]]) {
-            MLSettingsRow* row = [self rowWithTitle:@"Reconnect to apply" symbol:@"arrow.clockwise" color:0xF43F5E];
+            MLSettingsRow* row = [self rowWithTitle:@"Reconnect to apply" symbol:@"arrow.clockwise"];
             row.kind = MLSettingsRowKindLink;
             row.detail = @"Takes a few seconds. Your apps on the PC keep running.";
             row.tapped = _reconnect;
@@ -982,7 +980,7 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
     
     [sections insertObject:controlSection atIndex:2];
     [sections insertObject:[self sectionWithTitle:@"Connection" footer:nil rows:@[
-        [self pageWithTitle:@"Tailscale" symbol:@"network" color:0x2563EB value:[self tailscaleStatus] tapped:^{ [weakSelf showTailscale]; }],
+        [self pageWithTitle:@"Tailscale" symbol:@"network" value:[self tailscaleStatus] tapped:^{ [weakSelf showTailscale]; }],
     ]] atIndex:2];
     NSDictionary* info = [NSBundle mainBundle].infoDictionary;
     [sections addObject:
@@ -1009,21 +1007,21 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
     NSString* device = iPad ? @"iPad" : @"iPhone";
     MLDeviceStatusMode mode = MLDeviceStatusView.preferredMode;
     NSMutableArray<MLSettingsRow*>* rows = [NSMutableArray array];
-    [rows addObject:[self pageWithTitle:@"Show during a stream" symbol:iPad ? @"ipad.landscape" : @"iphone.landscape" color:0x7C3AED value:[MLDeviceStatusView nameForMode:mode] tapped:^{ [weakSelf showStatusModes]; }]];
+    [rows addObject:[self pageWithTitle:@"Show during a stream" symbol:iPad ? @"ipad.landscape" : @"iphone.landscape" value:[MLDeviceStatusView nameForMode:mode] tapped:^{ [weakSelf showStatusModes]; }]];
     if (mode != MLDeviceStatusModeOff) {
-        [rows addObject:[self switchWithTitle:@"Clock" detail:nil symbol:@"clock" color:0x4F46E5 on:MLDeviceStatusView.showsClock switched:^(BOOL on) {
+        [rows addObject:[self switchWithTitle:@"Clock" detail:nil symbol:@"clock" on:MLDeviceStatusView.showsClock switched:^(BOOL on) {
             MLDeviceStatusView.showsClock = on;
             [weakSelf save];
         }]];
-        [rows addObject:[self switchWithTitle:@"Battery" detail:nil symbol:@"battery.100percent" color:0x16A34A on:MLDeviceStatusView.showsBattery switched:^(BOOL on) {
+        [rows addObject:[self switchWithTitle:@"Battery" detail:nil symbol:@"battery.100percent" on:MLDeviceStatusView.showsBattery switched:^(BOOL on) {
             MLDeviceStatusView.showsBattery = on;
             [weakSelf save];
         }]];
-        [rows addObject:[self switchWithTitle:@"Wi-Fi or cellular" detail:nil symbol:@"wifi" color:0x2563EB on:MLDeviceStatusView.showsConnection switched:^(BOOL on) {
+        [rows addObject:[self switchWithTitle:@"Wi-Fi or cellular" detail:nil symbol:@"wifi" on:MLDeviceStatusView.showsConnection switched:^(BOOL on) {
             MLDeviceStatusView.showsConnection = on;
             [weakSelf save];
         }]];
-        [rows addObject:[self switchWithTitle:@"Delay to the PC" detail:nil symbol:@"timer" color:0xEA580C on:MLDeviceStatusView.showsDelay switched:^(BOOL on) {
+        [rows addObject:[self switchWithTitle:@"Delay to the PC" detail:nil symbol:@"timer" on:MLDeviceStatusView.showsDelay switched:^(BOOL on) {
             MLDeviceStatusView.showsDelay = on;
             [weakSelf save];
         }]];
@@ -1035,13 +1033,13 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
     __weak typeof(self) weakSelf = self;
     MLAppSwitchMode mode = MLAppSwitching.mode;
     NSMutableArray<MLSettingsRow*>* rows = [NSMutableArray array];
-    [rows addObject:[self pageWithTitle:@"The stream" symbol:@"pip" color:0x7C3AED value:[MLAppSwitching nameForMode:mode] tapped:^{ [weakSelf showAppSwitchModes]; }]];
+    [rows addObject:[self pageWithTitle:@"The stream" symbol:@"pip" value:[MLAppSwitching nameForMode:mode] tapped:^{ [weakSelf showAppSwitchModes]; }]];
     if (mode != MLAppSwitchModeEnd) {
-        [rows addObject:[self switchWithTitle:@"Mute the PC" detail:@"Until you come back" symbol:@"speaker.slash" color:0x16A34A on:MLAppSwitching.mutes switched:^(BOOL on) {
+        [rows addObject:[self switchWithTitle:@"Mute the PC" detail:@"Until you come back" symbol:@"speaker.slash" on:MLAppSwitching.mutes switched:^(BOOL on) {
             MLAppSwitching.mutes = on;
             [weakSelf save];
         }]];
-        [rows addObject:[self pageWithTitle:@"End it when out of sight for" symbol:@"hourglass" color:0xEA580C value:[MLAppSwitching nameForMinutes:MLAppSwitching.minutes] tapped:^{ [weakSelf showAppSwitchMinutes]; }]];
+        [rows addObject:[self pageWithTitle:@"End it when out of sight for" symbol:@"hourglass" value:[MLAppSwitching nameForMinutes:MLAppSwitching.minutes] tapped:^{ [weakSelf showAppSwitchMinutes]; }]];
     }
     return [self sectionWithTitle:@"When you switch apps" footer:nil rows:rows];
 }
@@ -1337,15 +1335,13 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
     return _sections[section].footer;
 }
 
-// White symbol on a rounded colored square, like in the Settings app
-+ (UIImage*)iconWithSymbol:(NSString*)symbol color:(UIColor*)color {
-    CGSize size = CGSizeMake(30, 30);
-    UIImageSymbolConfiguration* config = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightMedium];
-    UIImage* glyph = [[UIImage systemImageNamed:symbol withConfiguration:config] imageWithTintColor:[UIColor whiteColor] renderingMode:UIImageRenderingModeAlwaysOriginal];
+// Symbols have different widths, so each is centered in the same box to keep the titles in one column
++ (UIImage*)iconWithSymbol:(NSString*)symbol {
+    CGSize size = CGSizeMake(28, 28);
+    UIImageSymbolConfiguration* config = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightRegular];
+    UIImage* glyph = [[UIImage systemImageNamed:symbol withConfiguration:config] imageWithTintColor:MLSecondaryTextColor() renderingMode:UIImageRenderingModeAlwaysOriginal];
     return [[[UIGraphicsImageRenderer alloc] initWithSize:size] imageWithActions:^(UIGraphicsImageRendererContext* context) {
-        [color setFill];
-        [[UIBezierPath bezierPathWithRoundedRect:(CGRect){ CGPointZero, size } cornerRadius:7.5] fill];
-        CGFloat scale = MIN(1.0, 20.0 / MAX(glyph.size.width, glyph.size.height));
+        CGFloat scale = MIN(1.0, 24.0 / MAX(glyph.size.width, glyph.size.height));
         CGSize fitted = CGSizeMake(glyph.size.width * scale, glyph.size.height * scale);
         [glyph drawInRect:CGRectMake((size.width - fitted.width) / 2, (size.height - fitted.height) / 2, fitted.width, fitted.height)];
     }];
@@ -1355,7 +1351,7 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
     MLSettingsRow* row = _sections[indexPath.section].rows[indexPath.row];
     UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     cell.backgroundColor = MLCardColor();
-    UIImage* icon = [SettingsViewController iconWithSymbol:row.symbol color:row.color];
+    UIImage* icon = [SettingsViewController iconWithSymbol:row.symbol];
 
     if (row.kind == MLSettingsRowKindBitrate) {
         [self fillBitrateCell:cell icon:icon];
@@ -1367,7 +1363,7 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
     content.text = row.title;
     content.textProperties.color = MLTextColor();
     content.secondaryText = row.value ?: row.detail;
-    content.secondaryTextProperties.color = MLMutedTextColor();
+    content.secondaryTextProperties.color = MLSecondaryTextColor();
     content.textToSecondaryTextVerticalPadding = 2;
     cell.contentConfiguration = content;
     cell.contentView.alpha = row.disabled ? 0.45 : 1.0;
@@ -1377,7 +1373,7 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
         UISwitch* toggle = [[UISwitch alloc] init];
         toggle.on = row.on;
         toggle.enabled = !row.disabled;
-        toggle.onTintColor = MLPrimaryColor();
+        toggle.onTintColor = MLAccentColor();
         toggle.accessibilityLabel = row.title;
         __weak UISwitch* weakToggle = toggle;
         [toggle addAction:[UIAction actionWithHandler:^(UIAction* action) {
@@ -1414,7 +1410,7 @@ typedef NS_ENUM(NSInteger, MLSettingsRowKind) {
     UISlider* slider = [[UISlider alloc] init];
     slider.maximumValue = bitrateCount - 1;
     slider.value = [self sliderValueForBitrate:[_settings.bitrate integerValue]];
-    slider.minimumTrackTintColor = MLTintColor();
+    slider.minimumTrackTintColor = MLAccentColor();
     slider.accessibilityLabel = @"Bitrate";
     __weak UISlider* weakSlider = slider;
     __weak UILabel* weakValue = value;

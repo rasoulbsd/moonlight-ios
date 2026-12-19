@@ -35,7 +35,7 @@ typedef NS_ENUM(NSInteger, MLTailnetSection) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.tableView.backgroundColor = MLBackgroundColor();
-    self.tableView.tintColor = MLTintColor();
+    self.tableView.tintColor = MLAccentColor();
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(tailnetChanged) name:MLTailnetChangedNotification object:nil];
     [self reload];
     [MLTailnet refresh];
@@ -201,8 +201,8 @@ typedef NS_ENUM(NSInteger, MLTailnetSection) {
     cell.backgroundColor = MLCardColor();
     UIListContentConfiguration* content = [UIListContentConfiguration subtitleCellConfiguration];
     content.textProperties.color = MLTextColor();
-    content.secondaryTextProperties.color = MLMutedTextColor();
-    content.imageProperties.tintColor = MLTintColor();
+    content.secondaryTextProperties.color = MLSecondaryTextColor();
+    content.imageProperties.tintColor = MLSecondaryTextColor();
 
     switch ([_sections[indexPath.section] integerValue]) {
         case MLTailnetSectionSwitch: {
@@ -210,7 +210,7 @@ typedef NS_ENUM(NSInteger, MLTailnetSection) {
             content.image = [UIImage systemImageNamed:@"network"];
             UISwitch* toggle = [[UISwitch alloc] init];
             toggle.on = MLTailnet.enabled;
-            toggle.onTintColor = MLPrimaryColor();
+            toggle.onTintColor = MLAccentColor();
             toggle.accessibilityLabel = content.text;
             [toggle addTarget:self action:@selector(switchChanged:) forControlEvents:UIControlEventValueChanged];
             cell.accessoryView = toggle;
@@ -220,7 +220,7 @@ typedef NS_ENUM(NSInteger, MLTailnetSection) {
         case MLTailnetSectionStatus:
             if (indexPath.row == 1) {
                 content.text = @"Sign in";
-                content.textProperties.color = MLTintColor();
+                content.textProperties.color = MLAccentColor();
                 content.image = [UIImage systemImageNamed:@"arrow.right.circle"];
             }
             else {
@@ -247,7 +247,7 @@ typedef NS_ENUM(NSInteger, MLTailnetSection) {
             else {
                 BOOL added = [_added containsObject:pc.address];
                 UIImageView* symbol = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:added ? @"checkmark" : @"plus.circle"]];
-                symbol.tintColor = added ? MLOnlineColor() : MLTintColor();
+                symbol.tintColor = added ? MLOnlineColor() : MLAccentColor();
                 cell.accessoryView = symbol;
                 cell.accessibilityValue = added ? @"Added" : nil;
             }

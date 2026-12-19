@@ -58,10 +58,6 @@
     CGFloat _lastTopInset;
     TemporaryApp* _streamedApp;
     NSDate* _reconnectRequested;
-#if !TARGET_OS_TV
-    UIView* _backgroundView;
-    CAGradientLayer* _backgroundGradient;
-#endif
 #if TARGET_OS_TV
     UITapGestureRecognizer* _menuRecognizer;
 #endif
@@ -153,14 +149,12 @@ static NSMutableSet* hostList;
     navigationBar.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 
     UINavigationBarAppearance *appearance = [[UINavigationBarAppearance alloc] init];
-    [appearance configureWithDefaultBackground];
-    appearance.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
-    // Translucent deep navy that blends into the gradient canvas
-    appearance.backgroundColor = [MLBackgroundTopColor() colorWithAlphaComponent:0.72];
+    [appearance configureWithOpaqueBackground];
+    appearance.backgroundColor = MLBackgroundColor();
     appearance.shadowColor = MLBorderColor();
     appearance.titleTextAttributes = @{ NSForegroundColorAttributeName: MLTextColor(),
-                                        NSFontAttributeName: MLRoundedFont(17, UIFontWeightSemibold) };
-    navigationBar.tintColor = MLTintColor();
+                                        NSFontAttributeName: [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold] };
+    navigationBar.tintColor = MLSecondaryTextColor();
 
     navigationBar.standardAppearance = appearance;
     navigationBar.compactAppearance = appearance;
@@ -1068,10 +1062,6 @@ static NSMutableSet* hostList;
 
     // Our view can change size (like when an iPhone Duo is folded or unfolded),
     // so keep the host list sized to it and lay the hosts out again if it changes.
-#if !TARGET_OS_TV
-    _backgroundGradient.frame = _backgroundView.bounds;
-#endif
-
     CGRect hostFrame = [self hostScrollViewFrame];
     if (hostScrollView != nil && !CGRectEqualToRect(hostScrollView.frame, hostFrame)) {
         BOOL sizeChanged = !CGSizeEqualToSize(hostScrollView.frame.size, hostFrame.size);
@@ -1149,22 +1139,16 @@ static NSMutableSet* hostList;
     // The navigation bar can sit below a reserved area at the top of the screen even
     // with the status bar hidden (like on iPhone Duo), so fill that area with the
     // navigation bar color instead of leaving a black band above the bar.
-    self.navigationController.view.backgroundColor = MLBackgroundTopColor();
+    self.navigationController.view.backgroundColor = MLBackgroundColor();
 
-    _backgroundView = [[UIView alloc] initWithFrame:self.view.bounds];
-    _backgroundView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _backgroundGradient = MLMakeBackgroundGradient();
-    _backgroundGradient.frame = _backgroundView.bounds;
-    [_backgroundView.layer addSublayer:_backgroundGradient];
     self.collectionView.backgroundColor = MLBackgroundColor();
-    self.collectionView.backgroundView = _backgroundView;
     self.collectionView.alwaysBounceVertical = YES;
 
     UICollectionViewFlowLayout* flowLayout = (UICollectionViewFlowLayout*)self.collectionView.collectionViewLayout;
     if ([flowLayout isKindOfClass:[UICollectionViewFlowLayout class]]) {
-        flowLayout.sectionInset = UIEdgeInsetsMake(20, 20, 28, 20);
-        flowLayout.minimumLineSpacing = 18;
-        flowLayout.minimumInteritemSpacing = 14;
+        flowLayout.sectionInset = UIEdgeInsetsMake(20, 20, 32, 20);
+        flowLayout.minimumLineSpacing = 16;
+        flowLayout.minimumInteritemSpacing = 16;
     }
 #else
     // The settings button will direct the user into the Settings app on tvOS
@@ -1443,111 +1427,80 @@ static NSMutableSet* hostList;
 
 #if !TARGET_OS_TV
 - (UIView*)makeEmptyStateViewWithWidth:(CGFloat)width {
-    UIView* container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 210)];
+    UIView* container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 260)];
     container.userInteractionEnabled = NO;
 
-    CGFloat ring = 84;
-    UIView* pulse = [[UIView alloc] initWithFrame:CGRectMake((width - ring) / 2, 8, ring, ring)];
-    pulse.layer.cornerRadius = ring / 2;
-    pulse.backgroundColor = [MLPrimaryColor() colorWithAlphaComponent:0.25];
-    [container addSubview:pulse];
+    // No PC yet: the sun waits on the line
+    MLPCSceneView* scene = [[MLPCSceneView alloc] initWithWidth:200];
+    scene.center = CGPointMake(width / 2, scene.bounds.size.height / 2);
+    [container addSubview:scene];
 
-    UIView* circle = [[UIView alloc] initWithFrame:CGRectInset(pulse.frame, 10, 10)];
-    circle.layer.cornerRadius = circle.bounds.size.width / 2;
-    circle.layer.masksToBounds = YES;
-    CAGradientLayer* gradient = MLMakeAccentGradient();
-    gradient.frame = circle.bounds;
-    [circle.layer addSublayer:gradient];
-    UIImageView* icon = [[UIImageView alloc] initWithFrame:circle.bounds];
-    icon.contentMode = UIViewContentModeCenter;
-    icon.tintColor = [UIColor whiteColor];
-    icon.image = [UIImage systemImageNamed:@"antenna.radiowaves.left.and.right" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:24 weight:UIImageSymbolWeightSemibold]];
-    [circle addSubview:icon];
-    [container addSubview:circle];
-
-    if (!UIAccessibilityIsReduceMotionEnabled()) {
-        CABasicAnimation* scale = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
-        scale.fromValue = @0.85;
-        scale.toValue = @1.15;
-        CABasicAnimation* fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-        fade.fromValue = @1.0;
-        fade.toValue = @0.0;
-        CAAnimationGroup* group = [CAAnimationGroup animation];
-        group.animations = @[scale, fade];
-        group.duration = 1.6;
-        group.repeatCount = HUGE_VALF;
-        group.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-        [pulse.layer addAnimation:group forKey:@"pulse"];
-    }
-
-    UILabel* title = [[UILabel alloc] initWithFrame:CGRectMake(20, CGRectGetMaxY(pulse.frame) + 18, width - 40, 26)];
-    title.text = @"Looking for PCs…";
-    title.font = MLRoundedFont(22, UIFontWeightBold);
+    UILabel* title = [[UILabel alloc] initWithFrame:CGRectMake(20, CGRectGetMaxY(scene.frame) + 24, width - 40, 28)];
+    title.text = @"Looking for PCs on this network";
+    title.font = [UIFont systemFontOfSize:20 weight:UIFontWeightSemibold];
     title.textColor = MLTextColor();
     title.textAlignment = NSTextAlignmentCenter;
+    title.adjustsFontSizeToFitWidth = YES;
     [container addSubview:title];
 
-    UILabel* body = [[UILabel alloc] initWithFrame:CGRectMake(28, CGRectGetMaxY(title.frame) + 6, width - 56, 60)];
-    body.text = @"Run Sunshine or GeForce Experience on a PC on the same network, or add it by IP address below.";
+    UILabel* body = [[UILabel alloc] init];
+    body.text = @"Sunshine must be running on the PC. You can also add a PC by its IP address.";
     body.font = [UIFont systemFontOfSize:15];
-    body.textColor = MLMutedTextColor();
+    body.textColor = MLSecondaryTextColor();
     body.textAlignment = NSTextAlignmentCenter;
     body.numberOfLines = 0;
-    [body sizeToFit];
-    body.frame = CGRectMake(28, CGRectGetMaxY(title.frame) + 6, width - 56, body.frame.size.height);
+    CGFloat bodyHeight = ceil([body sizeThatFits:CGSizeMake(width - 56, CGFLOAT_MAX)].height);
+    body.frame = CGRectMake(28, CGRectGetMaxY(title.frame) + 8, width - 56, bodyHeight);
     [container addSubview:body];
 
-    container.frame = CGRectMake(0, 0, width, CGRectGetMaxY(body.frame) + 8);
+    container.frame = CGRectMake(0, 0, width, CGRectGetMaxY(body.frame));
     container.isAccessibilityElement = YES;
     container.accessibilityLabel = [NSString stringWithFormat:@"%@ %@", title.text, body.text];
     return container;
 }
 
-- (void)layoutHostGrid:(NSArray<UIView*>*)cards showEmptyState:(BOOL)showEmptyState {
+// PC cards in a grid, then the button that adds one
+- (void)layoutHostGrid:(NSArray<UIView*>*)cards addButton:(UIView*)addButton {
     UIEdgeInsets safe = self.view.safeAreaInsets;
     CGSize card = [UIComputerView cardSize];
-    CGFloat spacing = 16;
-    CGFloat margin = 20;
+    const CGFloat spacing = 16, margin = 20;
     CGFloat width = MAX(0, hostScrollView.bounds.size.width - safe.left - safe.right);
-    NSInteger columns = MAX(1, (NSInteger)floor((width - 2 * margin + spacing) / (card.width + spacing)));
-    CGFloat gridWidth = columns * card.width + (columns - 1) * spacing;
-    CGFloat startX = safe.left + (width - gridWidth) / 2;
-    CGFloat y = 20;
+    CGFloat centerX = safe.left + width / 2;
+    CGFloat y = margin;
 
-    if (showEmptyState) {
+    if (cards.count == 0) {
         UIView* empty = [self makeEmptyStateViewWithWidth:MIN(width, 420)];
-        empty.frame = CGRectMake(safe.left + (width - empty.bounds.size.width) / 2, y + 12, empty.bounds.size.width, empty.bounds.size.height);
+        empty.center = CGPointMake(centerX, y + empty.bounds.size.height / 2);
         [hostScrollView addSubview:empty];
-        y = CGRectGetMaxY(empty.frame) + 20;
+        y = CGRectGetMaxY(empty.frame) + 24;
+        addButton.center = CGPointMake(centerX, y + addButton.bounds.size.height / 2);
     }
     else {
-        UILabel* hint = [[UILabel alloc] initWithFrame:CGRectMake(startX, y, gridWidth, 20)];
-        hint.text = @"Tap a PC to see its games · Touch and hold for options";
-        hint.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+        NSInteger columns = MAX(1, (NSInteger)floor((width - 2 * margin + spacing) / (card.width + spacing)));
+        columns = MIN(columns, (NSInteger)cards.count);
+        CGFloat gridWidth = columns * card.width + (columns - 1) * spacing;
+        CGFloat startX = centerX - gridWidth / 2;
+        for (NSUInteger i = 0; i < cards.count; i++) {
+            cards[i].center = CGPointMake(startX + (i % columns) * (card.width + spacing) + card.width / 2,
+                                          y + (i / columns) * (card.height + spacing) + card.height / 2);
+            [hostScrollView addSubview:cards[i]];
+        }
+        NSInteger rows = (cards.count + columns - 1) / columns;
+        y += rows * (card.height + spacing);
+        addButton.center = CGPointMake(startX + addButton.bounds.size.width / 2, y + addButton.bounds.size.height / 2);
+
+        UILabel* hint = [[UILabel alloc] initWithFrame:CGRectMake(startX, CGRectGetMaxY(addButton.frame) + 12, gridWidth, 20)];
+        hint.text = @"Touch and hold a PC for more options";
+        hint.font = [UIFont systemFontOfSize:14];
         hint.textColor = MLMutedTextColor();
         hint.adjustsFontSizeToFitWidth = YES;
         hint.minimumScaleFactor = 0.8;
         [hostScrollView addSubview:hint];
-        y = CGRectGetMaxY(hint.frame) + 14;
+        y += 12 + 20;
     }
-
-    // With only the Add card, center it under the empty state
-    if (cards.count == 1) {
-        startX = safe.left + (width - card.width) / 2;
-    }
-
-    for (NSUInteger i = 0; i < cards.count; i++) {
-        UIView* cardView = cards[i];
-        NSInteger row = i / columns;
-        NSInteger column = i % columns;
-        cardView.center = CGPointMake(startX + column * (card.width + spacing) + card.width / 2,
-                                      y + row * (card.height + spacing) + card.height / 2);
-        [hostScrollView addSubview:cardView];
-    }
-
-    NSInteger rows = (cards.count + columns - 1) / columns;
-    CGFloat contentHeight = y + rows * card.height + MAX(0, rows - 1) * spacing + 32;
-    [hostScrollView setContentSize:CGSizeMake(hostScrollView.bounds.size.width, contentHeight)];
+    [hostScrollView addSubview:addButton];
+    y += addButton.bounds.size.height + 32;
+    [hostScrollView setContentSize:CGSizeMake(hostScrollView.bounds.size.width, y)];
 }
 #endif
 
@@ -1570,12 +1523,9 @@ static NSMutableSet* hostList;
                 }
             }
         }
-        BOOL empty = cards.count == 0;
-        [cards addObject:[[UIComputerView alloc] initForAddWithCallback:self]];
-
         [self updateHostShortcuts];
         [self updateTitle];
-        [self layoutHostGrid:cards showEmptyState:empty];
+        [self layoutHostGrid:cards addButton:[[UIComputerView alloc] initForAddWithCallback:self]];
         [self updateHostScrollViewInsets];
         return;
     }
@@ -1727,18 +1677,6 @@ static NSMutableSet* hostList;
     
     cell.layer.masksToBounds = NO;
 #if !TARGET_OS_TV
-    // Shadow opacity is controlled inside UIAppView based on whether the app
-    // is hidden or not during the update cycle.
-    // On tvOS, UIImageView with adjustsImageWhenAncestorFocused provides its own
-    // rounded corners and focus shadow; a rectangular cell shadowPath leaves
-    // sharp black corners visible behind unselected tiles.
-    CGFloat cornerRadius = appView.layer.cornerRadius * scale;
-    UIBezierPath *shadowPath = [UIBezierPath bezierPathWithRoundedRect:cell.bounds cornerRadius:cornerRadius];
-    cell.contentView.layer.masksToBounds = NO;
-    cell.contentView.layer.shadowColor = [UIColor blackColor].CGColor;
-    cell.contentView.layer.shadowOffset = CGSizeMake(0.0f, 4.0f);
-    cell.contentView.layer.shadowRadius = 6.0f;
-    cell.contentView.layer.shadowPath = shadowPath.CGPath;
     cell.exclusiveTouch = YES;
 #endif
 

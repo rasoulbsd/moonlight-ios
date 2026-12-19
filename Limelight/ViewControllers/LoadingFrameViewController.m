@@ -26,19 +26,19 @@
     UIView* hud = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 132, 132)];
     hud.tag = 0x4D4C;
     hud.backgroundColor = [MLCardColor() colorWithAlphaComponent:0.92];
-    hud.layer.cornerRadius = 28;
+    hud.layer.cornerRadius = 16;
     hud.layer.cornerCurve = kCACornerCurveContinuous;
     hud.layer.borderWidth = 1;
     hud.layer.borderColor = MLBorderColor().CGColor;
     hud.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
     UILabel* label = [[UILabel alloc] initWithFrame:CGRectMake(0, 88, 132, 22)];
-    label.text = @"Connecting…";
+    label.text = @"Connecting";
     label.textAlignment = NSTextAlignmentCenter;
-    label.font = MLRoundedFont(15, UIFontWeightSemibold);
+    label.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
     label.textColor = MLTextColor();
     [hud addSubview:label];
     [self.view insertSubview:hud belowSubview:self.loadingSpinner];
-    self.loadingSpinner.color = MLTintColor();
+    self.loadingSpinner.color = MLAccentColor();
     self.view.accessibilityLabel = @"Connecting";
 #endif
     // center the loading spinner

@@ -242,98 +242,158 @@ static const int LABEL_DY = 20;
 
 #import "Utility/MLTheme.h"
 
+// The drawing's own coordinates; the view scales them
+static const CGFloat SCENE_WIDTH = 240, SCENE_HEIGHT = 164;
+static const CGFloat SUN_RADIUS = 19, HORIZON = 92;
+
+@implementation MLPCSceneView {
+    CALayer* _sun;
+    NSArray<CALayer*>* _day;
+}
+
+- (instancetype) initWithWidth:(CGFloat)width {
+    CGFloat scale = width / SCENE_WIDTH;
+    self = [super initWithFrame:CGRectMake(0, 0, width, SCENE_HEIGHT * scale)];
+    self.userInteractionEnabled = NO;
+
+    CALayer* scene = [CALayer layer];
+    scene.anchorPoint = CGPointZero;
+    scene.bounds = CGRectMake(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
+    scene.position = CGPointZero;
+    scene.affineTransform = CGAffineTransformMakeScale(scale, scale);
+    [self.layer addSublayer:scene];
+
+    // Stand and frame
+    UIBezierPath* neck = [UIBezierPath bezierPath];
+    [neck moveToPoint:CGPointMake(106, 136)];
+    [neck addLineToPoint:CGPointMake(134, 136)];
+    [neck addLineToPoint:CGPointMake(137, 154)];
+    [neck addLineToPoint:CGPointMake(103, 154)];
+    [neck closePath];
+    [scene addSublayer:[self shape:neck fill:MLColorHex(0x2B2B2E, 1) scale:scale]];
+    [scene addSublayer:[self shape:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(80, 152, 80, 6) cornerRadius:3] fill:MLColorHex(0x38383C, 1) scale:scale]];
+    CAShapeLayer* frame = [self shape:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0.5, 0.5, 239, 137) cornerRadius:10.5] fill:MLColorHex(0x0B0B0C, 1) scale:scale];
+    frame.strokeColor = MLColorHex(0x3A3A3E, 1).CGColor;
+    frame.lineWidth = 1;
+    [scene addSublayer:frame];
+
+    CALayer* screen = [CALayer layer];
+    screen.frame = CGRectMake(6, 6, 228, 126);
+    screen.cornerRadius = 5;
+    screen.masksToBounds = YES;
+    [scene addSublayer:screen];
+
+    // Sky: the day fades in over the night
+    CGFloat horizon = HORIZON - 6;
+    CALayer* sky = [CALayer layer];
+    sky.frame = CGRectMake(0, 0, 228, horizon);
+    sky.masksToBounds = YES;
+    [screen addSublayer:sky];
+    CAGradientLayer* night = [CAGradientLayer layer];
+    night.frame = sky.bounds;
+    night.colors = @[(id)MLColorHex(0x141518, 1).CGColor, (id)MLColorHex(0x26282D, 1).CGColor];
+    [sky addSublayer:night];
+    CAGradientLayer* day = [CAGradientLayer layer];
+    day.frame = sky.bounds;
+    day.colors = @[(id)MLColorHex(0x2E3440, 1).CGColor, (id)MLColorHex(0x71504F, 1).CGColor, (id)MLColorHex(0xCF7A42, 1).CGColor, (id)MLColorHex(0xEDA552, 1).CGColor];
+    day.locations = @[@0, @0.45, @0.8, @1];
+    [sky addSublayer:day];
+
+    _sun = [CALayer layer];
+    _sun.bounds = CGRectMake(0, 0, 2 * SUN_RADIUS, 2 * SUN_RADIUS);
+    _sun.cornerRadius = SUN_RADIUS;
+    _sun.backgroundColor = MLColorHex(0xFFD596, 1).CGColor;
+    [sky addSublayer:_sun];
+
+    // Water, with the sun's reflection
+    CALayer* water = [CALayer layer];
+    water.frame = CGRectMake(0, horizon, 228, 126 - horizon);
+    water.backgroundColor = MLColorHex(0x17171A, 1).CGColor;
+    [screen addSublayer:water];
+    CALayer* dayWater = [CALayer layer];
+    dayWater.frame = water.bounds;
+    dayWater.backgroundColor = MLColorHex(0x33251F, 1).CGColor;
+    [water addSublayer:dayWater];
+    const CGFloat lines[][3] = { { 122, 6, 48 }, { 130, 13, 32 }, { 126, 20, 30 }, { 138, 27, 18 }, { 142, 34, 10 } };
+    UIBezierPath* reflection = [UIBezierPath bezierPath];
+    for (int i = 0; i < 5; i++) {
+        [reflection moveToPoint:CGPointMake(lines[i][0], lines[i][1])];
+        [reflection addLineToPoint:CGPointMake(lines[i][0] + lines[i][2], lines[i][1])];
+    }
+    CAShapeLayer* reflectionLayer = [self shape:reflection fill:UIColor.clearColor scale:scale];
+    reflectionLayer.strokeColor = MLColorHex(0xEDA552, 1).CGColor;
+    reflectionLayer.lineWidth = 2;
+    reflectionLayer.lineCap = kCALineCapRound;
+    [dayWater addSublayer:reflectionLayer];
+
+    CALayer* line = [CALayer layer];
+    line.frame = CGRectMake(0, horizon - 0.5, 228, 1);
+    line.backgroundColor = MLColorHex(0xEDEDED, 0.35).CGColor;
+    [screen addSublayer:line];
+
+    _day = @[day, dayWater];
+    [self setSun:MLSunOnLine animated:NO];
+    return self;
+}
+
+- (CAShapeLayer*) shape:(UIBezierPath*)path fill:(UIColor*)fill scale:(CGFloat)scale {
+    CAShapeLayer* layer = [CAShapeLayer layer];
+    layer.path = path.CGPath;
+    layer.fillColor = fill.CGColor;
+    // Stay sharp when the drawing is scaled up
+    layer.contentsScale = 3 * MAX(1, scale);
+    return layer;
+}
+
+- (void) setSun:(MLSunPosition)position animated:(BOOL)animated {
+    const CGFloat heights[] = { -22, 0, 30, 52 };
+    const float days[] = { 0, 0.45, 1, 1 };
+    [CATransaction begin];
+    if (animated && !UIAccessibilityIsReduceMotionEnabled()) {
+        [CATransaction setAnimationDuration:0.5];
+        [CATransaction setAnimationTimingFunction:[CAMediaTimingFunction functionWithControlPoints:0.22 :1 :0.36 :1]];
+    }
+    else {
+        [CATransaction setDisableActions:YES];
+    }
+    _sun.position = CGPointMake(146, HORIZON - 6 - heights[position]);
+    for (CALayer* layer in _day) {
+        layer.opacity = days[position];
+    }
+    [CATransaction commit];
+}
+
+@end
+
 @implementation UIComputerView {
     TemporaryHost* _host;
     id<HostCallback> _callback;
-    BOOL _isAddCard;
-    UIView* _iconContainer;
-    CAGradientLayer* _iconGradient;
-    UIImageView* _iconView;
-    UIView* _badgeView;
-    UIImageView* _badgeIcon;
+    MLPCSceneView* _scene;
+    MLSunPosition _sun;
     UILabel* _nameLabel;
-    UIView* _statusDot;
     UILabel* _statusLabel;
-    UIActivityIndicatorView* _statusSpinner;
-    CAShapeLayer* _dashedBorder;
 }
 static const float REFRESH_CYCLE = 2.0f;
+static const CGFloat CARD_RADIUS = 16;
 
-+ (CGSize) cardSize {
-    if ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad) {
-        return CGSizeMake(200, 212);
-    }
-    return CGSizeMake(158, 176);
++ (CGFloat) cardPadding {
+    return [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad ? 20 : 16;
 }
 
-- (id) init {
-    self = [super init];
-    CGSize size = [UIComputerView cardSize];
-    self.frame = CGRectMake(0, 0, size.width, size.height);
+// Sized so that a whole card fits under the navigation bar on a phone in landscape
++ (CGSize) cardSize {
+    CGFloat width = [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad ? 320 : 264;
+    CGFloat padding = [self cardPadding];
+    CGFloat scene = ceil((width - 2 * padding) * SCENE_HEIGHT / SCENE_WIDTH);
+    return CGSizeMake(width, padding + scene + 16 + 24 + 4 + 20 + padding);
+}
 
-    self.backgroundColor = MLCardColor();
-    self.layer.cornerRadius = 24.0;
+- (id) initWithCardFrame:(CGRect)frame {
+    self = [super init];
+    self.frame = frame;
     self.layer.cornerCurve = kCACornerCurveContinuous;
     self.layer.borderWidth = 1.0;
     self.layer.borderColor = MLBorderColor().CGColor;
-    self.layer.shadowColor = [UIColor blackColor].CGColor;
-    self.layer.shadowOffset = CGSizeMake(0, 10);
-    self.layer.shadowRadius = 18.0;
-    self.layer.shadowOpacity = 0.35;
-    self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.bounds cornerRadius:24.0].CGPath;
-
-    CGFloat iconSize = size.width >= 200 ? 76 : 64;
-    _iconContainer = [[UIView alloc] initWithFrame:CGRectMake((size.width - iconSize) / 2, 22, iconSize, iconSize)];
-    _iconContainer.userInteractionEnabled = NO;
-    _iconContainer.layer.cornerRadius = iconSize / 2;
-    _iconContainer.layer.masksToBounds = YES;
-    _iconGradient = MLMakeAccentGradient();
-    _iconGradient.frame = _iconContainer.bounds;
-    [_iconContainer.layer addSublayer:_iconGradient];
-
-    _iconView = [[UIImageView alloc] initWithFrame:_iconContainer.bounds];
-    _iconView.contentMode = UIViewContentModeCenter;
-    _iconView.tintColor = [UIColor whiteColor];
-    [_iconContainer addSubview:_iconView];
-
-    CGFloat badgeSize = 26;
-    _badgeView = [[UIView alloc] initWithFrame:CGRectMake(CGRectGetMaxX(_iconContainer.frame) - badgeSize + 4, CGRectGetMaxY(_iconContainer.frame) - badgeSize + 4, badgeSize, badgeSize)];
-    _badgeView.userInteractionEnabled = NO;
-    _badgeView.layer.cornerRadius = badgeSize / 2;
-    _badgeView.layer.borderWidth = 3.0;
-    _badgeView.layer.borderColor = MLCardColor().CGColor;
-    _badgeView.hidden = YES;
-    _badgeIcon = [[UIImageView alloc] initWithFrame:_badgeView.bounds];
-    _badgeIcon.contentMode = UIViewContentModeCenter;
-    _badgeIcon.tintColor = [UIColor whiteColor];
-    [_badgeView addSubview:_badgeIcon];
-
-    _nameLabel = [[UILabel alloc] initWithFrame:CGRectMake(12, CGRectGetMaxY(_iconContainer.frame) + 16, size.width - 24, 22)];
-    _nameLabel.font = MLRoundedFont(17, UIFontWeightSemibold);
-    _nameLabel.textColor = MLTextColor();
-    _nameLabel.textAlignment = NSTextAlignmentCenter;
-    _nameLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    _nameLabel.adjustsFontSizeToFitWidth = YES;
-    _nameLabel.minimumScaleFactor = 0.8;
-
-    _statusLabel = [[UILabel alloc] init];
-    _statusLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-    _statusLabel.textColor = MLMutedTextColor();
-
-    _statusDot = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 8, 8)];
-    _statusDot.layer.cornerRadius = 4;
-    _statusDot.userInteractionEnabled = NO;
-
-    _statusSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-    _statusSpinner.color = MLMutedTextColor();
-    _statusSpinner.hidesWhenStopped = YES;
-    _statusSpinner.transform = CGAffineTransformMakeScale(0.7, 0.7);
-    _statusSpinner.userInteractionEnabled = NO;
-
-    for (UIView* v in @[_iconContainer, _badgeView, _nameLabel, _statusLabel, _statusDot, _statusSpinner]) {
-        v.userInteractionEnabled = NO;
-        [self addSubview:v];
-    }
 
     [self addTarget:self action:@selector(hostButtonSelected:) forControlEvents:UIControlEventTouchDown | UIControlEventTouchDragEnter];
     [self addTarget:self action:@selector(hostButtonDeselected:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel | UIControlEventTouchDragExit];
@@ -343,10 +403,24 @@ static const float REFRESH_CYCLE = 2.0f;
 
     // Allow the button style to change when moused over
     self.pointerInteractionEnabled = YES;
-    self.focusEffect = [UIFocusHaloEffect effectWithRoundedRect:CGRectInset(self.bounds, -6.0, -6.0)
-                                                  cornerRadius:28.0
-                                                         curve:kCACornerCurveContinuous];
     return self;
+}
+
+- (void) setRadius:(CGFloat)radius {
+    self.layer.cornerRadius = radius;
+    self.focusEffect = [UIFocusHaloEffect effectWithRoundedRect:CGRectInset(self.bounds, -4.0, -4.0)
+                                                  cornerRadius:radius + 4
+                                                         curve:kCACornerCurveContinuous];
+}
+
+- (UILabel*) labelWithFont:(UIFont*)font color:(UIColor*)color {
+    UILabel* label = [[UILabel alloc] init];
+    label.font = font;
+    label.textColor = color;
+    label.lineBreakMode = NSLineBreakByTruncatingTail;
+    label.userInteractionEnabled = NO;
+    [self addSubview:label];
+    return label;
 }
 
 - (void) hostButtonSelected:(id)sender {
@@ -357,95 +431,53 @@ static const float REFRESH_CYCLE = 2.0f;
     MLAnimatePress(self, NO);
 }
 
-- (void) setSymbol:(NSString*)name pointSize:(CGFloat)pointSize onImageView:(UIImageView*)imageView {
-    UIImageSymbolConfiguration* config = [UIImageSymbolConfiguration configurationWithPointSize:pointSize weight:UIImageSymbolWeightSemibold];
-    imageView.image = [UIImage systemImageNamed:name withConfiguration:config];
-}
-
-- (void) layoutStatusRow {
-    [_statusLabel sizeToFit];
-    BOOL spinning = _statusSpinner.isAnimating;
-    CGFloat leadWidth = spinning ? 16 : (_statusDot.hidden ? 0 : 8);
-    CGFloat gap = leadWidth > 0 ? 6 : 0;
-    CGFloat maxLabelWidth = self.bounds.size.width - 24 - leadWidth - gap;
-    CGFloat labelWidth = MIN(_statusLabel.bounds.size.width, maxLabelWidth);
-    CGFloat total = leadWidth + gap + labelWidth;
-    CGFloat x = (self.bounds.size.width - total) / 2;
-    CGFloat y = CGRectGetMaxY(_nameLabel.frame) + 8;
-    CGFloat rowHeight = 18;
-
-    _statusDot.center = CGPointMake(x + 4, y + rowHeight / 2);
-    _statusSpinner.center = CGPointMake(x + 8, y + rowHeight / 2);
-    _statusLabel.frame = CGRectMake(x + leadWidth + gap, y, labelWidth, rowHeight);
-}
-
-- (void) setStatus:(NSString*)text color:(UIColor*)color spinning:(BOOL)spinning {
-    _statusLabel.text = text;
-    if (spinning) {
-        _statusDot.hidden = YES;
-        [_statusSpinner startAnimating];
-    }
-    else {
-        [_statusSpinner stopAnimating];
-        _statusDot.hidden = (color == nil);
-        _statusDot.backgroundColor = color;
-    }
-    [self layoutStatusRow];
-}
-
-- (void) setBadge:(NSString*)symbol color:(UIColor*)color {
-    if (symbol == nil) {
-        _badgeView.hidden = YES;
-        return;
-    }
-    _badgeView.hidden = NO;
-    _badgeView.backgroundColor = color;
-    [self setSymbol:symbol pointSize:11 onImageView:_badgeIcon];
-}
-
+// Adding a PC is rare, so it is a small button and not another card
 - (id) initForAddWithCallback:(id<HostCallback>)callback {
-    self = [self init];
+    self = [self initWithCardFrame:CGRectMake(0, 0, 116, 44)];
     _callback = callback;
-    _isAddCard = YES;
+    [self setRadius:10];
+
+    UIImageView* icon = [[UIImageView alloc] initWithFrame:CGRectMake(12, 12, 20, 20)];
+    icon.contentMode = UIViewContentModeCenter;
+    icon.tintColor = MLSecondaryTextColor();
+    icon.image = [UIImage systemImageNamed:@"plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightRegular]];
+    icon.userInteractionEnabled = NO;
+    [self addSubview:icon];
+
+    _nameLabel = [self labelWithFont:[UIFont systemFontOfSize:15 weight:UIFontWeightMedium] color:MLSecondaryTextColor()];
+    _nameLabel.text = @"Add PC";
+    _nameLabel.frame = CGRectMake(40, 12, 68, 20);
 
     [self addTarget:self action:@selector(addClicked) forControlEvents:UIControlEventPrimaryActionTriggered];
-
-    self.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.03];
-    self.layer.borderWidth = 0;
-    self.layer.shadowOpacity = 0;
-
-    _dashedBorder = [CAShapeLayer layer];
-    _dashedBorder.path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(self.bounds, 1, 1) cornerRadius:23.0].CGPath;
-    _dashedBorder.fillColor = [UIColor clearColor].CGColor;
-    _dashedBorder.strokeColor = [MLTintColor() colorWithAlphaComponent:0.45].CGColor;
-    _dashedBorder.lineWidth = 1.5;
-    _dashedBorder.lineDashPattern = @[@6, @5];
-    [self.layer addSublayer:_dashedBorder];
-
-    _iconGradient.hidden = YES;
-    _iconContainer.backgroundColor = [MLTintColor() colorWithAlphaComponent:0.14];
-    _iconView.tintColor = MLTintColor();
-    [self setSymbol:@"plus" pointSize:26 onImageView:_iconView];
-
-    _nameLabel.text = @"Add PC";
-    [self setStatus:@"Enter an IP address" color:nil spinning:NO];
-
-    self.accessibilityLabel = @"Add PC manually";
+    self.accessibilityLabel = @"Add PC";
     self.accessibilityHint = @"Enter the address of a PC to stream from";
     return self;
 }
 
 - (id) initWithComputer:(TemporaryHost*)host andCallback:(id<HostCallback>)callback {
-    self = [self init];
+    CGSize size = [UIComputerView cardSize];
+    CGFloat padding = [UIComputerView cardPadding];
+    self = [self initWithCardFrame:(CGRect){ CGPointZero, size }];
     _host = host;
     _callback = callback;
+    self.backgroundColor = MLCardColor();
+    [self setRadius:CARD_RADIUS];
+
+    _scene = [[MLPCSceneView alloc] initWithWidth:size.width - 2 * padding];
+    _scene.frame = (CGRect){ CGPointMake(padding, padding), _scene.bounds.size };
+    _sun = MLSunOnLine;
+    [self addSubview:_scene];
+
+    CGFloat y = padding + ceil(_scene.bounds.size.height) + 16;
+    _nameLabel = [self labelWithFont:[UIFont systemFontOfSize:18 weight:UIFontWeightMedium] color:MLTextColor()];
+    _nameLabel.frame = CGRectMake(padding, y, size.width - 2 * padding, 24);
+    _statusLabel = [self labelWithFont:[UIFont systemFontOfSize:14] color:MLSecondaryTextColor()];
+    _statusLabel.frame = CGRectMake(padding, y + 28, size.width - 2 * padding, 20);
 
     UIContextMenuInteraction* rightClickInteraction = [[UIContextMenuInteraction alloc] initWithDelegate:self];
     [self addInteraction:rightClickInteraction];
-
     [self addTarget:self action:@selector(hostClicked) forControlEvents:UIControlEventPrimaryActionTriggered];
 
-    [self setSymbol:@"desktopcomputer" pointSize:28 onImageView:_iconView];
     [self updateContentsForHost:host];
 
     self.accessibilityHint = @"Shows the games on this PC. Touch and hold for more options.";
@@ -463,37 +495,41 @@ static const float REFRESH_CYCLE = 2.0f;
     _nameLabel.text = _host.name;
 
     NSString* status;
+    UIColor* color = MLSecondaryTextColor();
+    MLSunPosition sun;
     if (host.state == StateOnline) {
-        _iconContainer.alpha = 1.0;
         if (host.pairState == PairStateUnpaired) {
             status = @"Tap to pair";
-            [self setStatus:status color:MLWarningColor() spinning:NO];
-            [self setBadge:@"lock.fill" color:MLWarningColor()];
+            color = MLAccentColor();
+            sun = MLSunOnLine;
         }
         else if (host.currentGame != nil && host.currentGame.length > 0 && ![host.currentGame isEqualToString:@"0"]) {
-            status = @"In game";
-            [self setStatus:status color:MLAccentColor() spinning:NO];
-            [self setBadge:@"play.fill" color:MLAccentColor()];
+            status = @"Running an app";
+            sun = MLSunHigh;
         }
         else {
             status = @"Online";
-            [self setStatus:status color:MLOnlineColor() spinning:NO];
-            [self setBadge:nil color:nil];
+            sun = MLSunUp;
         }
     }
     else if (host.state == StateOffline) {
-        _iconContainer.alpha = 0.55;
         status = @"Offline";
-        [self setStatus:status color:MLErrorColor() spinning:NO];
-        [self setBadge:@"wifi.slash" color:MLCardRaisedColor()];
+        color = MLMutedTextColor();
+        sun = MLSunBelow;
     }
     else {
-        _iconContainer.alpha = 0.85;
-        status = @"Checking…";
-        [self setStatus:status color:nil spinning:YES];
-        [self setBadge:nil color:nil];
+        status = @"Checking";
+        color = MLMutedTextColor();
+        sun = MLSunOnLine;
     }
 
+    _statusLabel.text = status;
+    _statusLabel.textColor = color;
+    if (sun != _sun) {
+        _sun = sun;
+        // Cards are rebuilt often; only a card that is on screen shows the sun moving
+        [_scene setSun:sun animated:self.window != nil];
+    }
     self.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", _host.name ?: @"PC", status];
 }
 

@@ -259,16 +259,16 @@ static NSString* const kDefaultsAppliedKey = @"ml.display.defaultsApplied";
     CGContextSaveGState(context);
     CGContextClipToRect(context, picture);
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGGradientRef gradient = CGGradientCreateWithColors(space, (__bridge CFArrayRef)@[(id)MLColorHex(0x8B5CF6, 1).CGColor, (id)MLColorHex(0x2563EB, 1).CGColor], NULL);
-    CGContextDrawLinearGradient(context, gradient, picture.origin, CGPointMake(CGRectGetMaxX(picture), CGRectGetMaxY(picture)), 0);
+    CGGradientRef gradient = CGGradientCreateWithColors(space, (__bridge CFArrayRef)@[(id)MLColorHex(0x2E3440, 1).CGColor, (id)MLColorHex(0x71504F, 1).CGColor, (id)MLColorHex(0xCF7A42, 1).CGColor], NULL);
+    CGContextDrawLinearGradient(context, gradient, picture.origin, CGPointMake(CGRectGetMinX(picture), CGRectGetMaxY(picture)), 0);
     CGGradientRelease(gradient);
     CGColorSpaceRelease(space);
 
     CGFloat w = picture.size.width, h = picture.size.height;
     CGRect window = CGRectMake(picture.origin.x + w * 0.2, picture.origin.y + h * 0.16, w * 0.6, h * 0.56);
-    [[UIColor colorWithWhite:1 alpha:0.92] setFill];
+    [MLCardRaisedColor() setFill];
     [[UIBezierPath bezierPathWithRoundedRect:window cornerRadius:4] fill];
-    [MLColorHex(0xCBD5E1, 1) setFill];
+    [MLColorHex(0x55555A, 1) setFill];
     UIRectFill(CGRectMake(window.origin.x, window.origin.y + 4, window.size.width, h * 0.06));
     // Taskbar, with round icons that show when the picture is distorted
     [[UIColor colorWithWhite:0 alpha:0.45] setFill];

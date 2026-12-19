@@ -1270,13 +1270,13 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     pill.translatesAutoresizingMaskIntoConstraints = NO;
     
     UIImageView* icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol]];
-    icon.tintColor = MLTintColor();
+    icon.tintColor = MLSecondaryTextColor();
     icon.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold];
     
     UILabel* label = [[UILabel alloc] init];
     label.text = text;
     label.textColor = MLTextColor();
-    label.font = MLRoundedFont(14, UIFontWeightSemibold);
+    label.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
     label.adjustsFontSizeToFitWidth = YES;
     label.minimumScaleFactor = 0.7;
     

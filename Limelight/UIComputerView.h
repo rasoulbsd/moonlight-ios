@@ -18,6 +18,20 @@
 @end
 
 #if !TARGET_OS_TV
+// How high the sun stands over the horizon
+typedef NS_ENUM(NSInteger, MLSunPosition) {
+    MLSunBelow,     // the PC is offline
+    MLSunOnLine,    // checking, or not paired yet
+    MLSunUp,        // online
+    MLSunHigh,      // an app is running
+};
+
+// The PC as a monitor showing a dawn horizon, the same drawing as in the web app
+@interface MLPCSceneView : UIView
+- (instancetype) initWithWidth:(CGFloat)width;
+- (void) setSun:(MLSunPosition)position animated:(BOOL)animated;
+@end
+
 @interface UIComputerView : UIButton <UIContextMenuInteractionDelegate>
 #else
 @interface UIComputerView : UIButton

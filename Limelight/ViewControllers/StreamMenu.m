@@ -96,7 +96,7 @@ typedef NS_ENUM(NSInteger, MLMenuEdge) {
 }
 
 - (void)updateButtonIcon {
-    UIImageSymbolConfiguration* config = [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightSemibold];
+    UIImageSymbolConfiguration* config = [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightRegular];
     [_button setImage:[UIImage systemImageNamed:_panel != nil ? @"xmark" : @"slider.horizontal.3" withConfiguration:config] forState:UIControlStateNormal];
 }
 
@@ -192,7 +192,7 @@ typedef NS_ENUM(NSInteger, MLMenuEdge) {
     [defaults setDouble:_offset forKey:kOffsetKey];
 
     MLHapticTap();
-    [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled() ? 0 : 0.35 delay:0 usingSpringWithDamping:0.75 initialSpringVelocity:0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+    [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled() ? 0 : 0.35 delay:0 usingSpringWithDamping:1.0 initialSpringVelocity:0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
         self->_button.center = [self restingCenter];
         self->_button.alpha = IDLE_ALPHA;
     } completion:nil];
@@ -212,8 +212,8 @@ typedef NS_ENUM(NSInteger, MLMenuEdge) {
 
 - (void)openPanel {
     _panel = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterialDark]];
-    _panel.contentView.backgroundColor = [MLBackgroundColor() colorWithAlphaComponent:0.45];
-    _panel.layer.cornerRadius = 22;
+    _panel.contentView.backgroundColor = [MLCardColor() colorWithAlphaComponent:0.85];
+    _panel.layer.cornerRadius = 20;
     _panel.layer.cornerCurve = kCACornerCurveContinuous;
     _panel.layer.borderWidth = 1;
     _panel.layer.borderColor = MLBorderColor().CGColor;
@@ -255,16 +255,19 @@ typedef NS_ENUM(NSInteger, MLMenuEdge) {
 - (UIButton*)tileForItem:(MLStreamMenuItem*)item {
     UIButtonConfiguration* config = [UIButtonConfiguration filledButtonConfiguration];
     config.image = [UIImage systemImageNamed:item.symbol];
-    config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightMedium];
+    config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightRegular];
     config.imagePlacement = NSDirectionalRectEdgeTop;
     config.imagePadding = 6;
     config.contentInsets = NSDirectionalEdgeInsetsMake(6, 2, 6, 2);
-    config.attributedTitle = [[NSAttributedString alloc] initWithString:item.title attributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightMedium] }];
+    config.attributedTitle = [[NSAttributedString alloc] initWithString:item.title attributes:@{
+        NSFontAttributeName: [UIFont systemFontOfSize:12],
+        NSForegroundColorAttributeName: item.destructive ? MLErrorColor() : MLSecondaryTextColor(),
+    }];
     config.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
     config.titleLineBreakMode = NSLineBreakByTruncatingTail;
-    config.baseForegroundColor = item.destructive ? MLColorHex(0xFDA4AF, 1.0) : MLTextColor();
-    config.baseBackgroundColor = item.destructive ? [MLAccentColor() colorWithAlphaComponent:0.22] : [MLCardRaisedColor() colorWithAlphaComponent:0.85];
-    config.background.cornerRadius = 14;
+    config.baseForegroundColor = item.destructive ? MLErrorColor() : MLTextColor();
+    config.baseBackgroundColor = UIColor.clearColor;
+    config.background.cornerRadius = 8;
     config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
 
     __weak typeof(self) weakSelf = self;
@@ -281,7 +284,7 @@ typedef NS_ENUM(NSInteger, MLMenuEdge) {
     if (_panel == nil) {
         return;
     }
-    const CGFloat padding = 12, spacing = 8, tileWidth = 92, tileHeight = 66;
+    const CGFloat padding = 12, spacing = 4, tileWidth = 92, tileHeight = 66;
     CGRect area = CGRectInset(UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets), EDGE_MARGIN, EDGE_MARGIN);
     NSArray<UIView*>* tiles = _panel.contentView.subviews;
     NSInteger count = tiles.count;
